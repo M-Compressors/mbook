@@ -157,7 +157,7 @@ required-features = ["visual"]
 [target.'cfg(windows)'.dependencies]
 # Registers the book formats for the user who runs the application: the
 # installer registers none (mbook-ui docs, "Opening files from the system").
-windows-registry = "0.100"
+windows-registry = "0.101"
 
 # The icon of the Windows executable (`build.rs`): the `.ico` is made from the
 # PNG of the bundle and compiled in as a resource.
