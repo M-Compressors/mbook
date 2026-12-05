@@ -10045,14 +10045,13 @@ checksum = "e6c10cbfd80a3a0b11f39fc9b0c5b4cd4560114c50e643ddf115f1e23fbe865d"
 
 [[package]]
 name = "unpdf"
-version = "0.55.0"
+version = "0.56.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "514cf657249c1c2228986594c64237a88e7e94c3ebd0662fccfbc9f163503b44"
+checksum = "3411751e44a3b1abc177f1d7a67e12d61211bf5992de50966310440316698a7d"
 dependencies = [
  "aes 0.9.4",
  "cbc 0.2.1",
  "chardetng",
- "chrono",
  "crc32fast",
  "crossbeam-channel",
  "encoding_rs",
@@ -10060,6 +10059,7 @@ dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
  "hayro-jpeg2000",
+ "jiff",
  "log",
  "md-5 0.11.0",
  "rayon",
