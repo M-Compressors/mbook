@@ -9899,9 +9899,9 @@ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 
 [[package]]
 name = "undoc"
-version = "0.29.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f7f89f050ae1ec307ffc765b2802f4227c3b32543fac3ebaf41c9267154fe43"
+checksum = "a9b15e055409617efdecb4a3b7c4e326673086d4ddd3a1dafcdeb13c119d0a5e"
 dependencies = [
  "cfb",
  "flate2",
