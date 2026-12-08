@@ -43,6 +43,13 @@
   renamed the element of a window button from `ControlIcon` to
   `WindowControl`, and the tests still left only the old name out of their
   checks.
+- `mbook-ui`: the Windows executable starts again. GPUI Kit 0.13 no longer
+  lets GPUI embed its manifest, and without one Windows loads the old
+  Common Controls, which lack the `TaskDialogIndirect` GPUI imports, and
+  refuses to start the process (`STATUS_ENTRYPOINT_NOT_FOUND`). `build.rs`
+  now compiles a manifest of the package into every Windows binary with the
+  icon: Common Controls 6, awareness of the DPI of each monitor, Windows 10
+  and later.
 
 ## [v0.3.9](https://github.com/M-Compressors/mbook/releases/tag/v0.3.9) - 2026-11-27
 

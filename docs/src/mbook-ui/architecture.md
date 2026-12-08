@@ -26,6 +26,15 @@ or a review keeps.
   target table out of a build for another target, so one build never holds
   both engines. Syntax is highlighted by tree-sitter. Application code imports `gpui_kit::*` only and never names
   `gpui`, `gpui-fast` or `gpui-pre`.
+- On Windows, `build.rs` compiles a resource into every binary of the
+  package, the tests included: the icon, under the identifier 1 that GPUI
+  loads, and the manifest `assets/windows/mbook.manifest`. GPUI Kit builds
+  GPUI with `windows-manifest-provided-by-host`, so the manifest of GPUI is
+  not embedded and the package must give its own. It declares Common
+  Controls 6, without which Windows cannot resolve the `TaskDialogIndirect`
+  GPUI imports and refuses to start the process; awareness of the DPI of
+  each monitor; and Windows 10 and later. The resource compiler exists on a
+  Windows host only, so a build for Windows from another system has neither.
 - Code for one platform is chosen by `cfg(target_os = "android")`. It is kept
   to the file picker, the insets, the export that ends in the share sheet,
   and the bar of a page; the desktop counterpart is the code without the
