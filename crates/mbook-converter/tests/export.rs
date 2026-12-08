@@ -415,28 +415,42 @@ fn marked() -> Result<Book, Box<dyn std::error::Error>> {
     Ok(book)
 }
 
-/// The `landmarks` navigation of an exported EPUB, if it has one.
-fn landmarks_navigation(bytes: &[u8]) -> Result<Option<String>, Box<dyn std::error::Error>> {
-    let nav = zip_text(bytes, "OEBPS/nav.xhtml")?;
+/// The navigation document of an exported EPUB.
+const NAV: &str = "OEBPS/toc.xhtml";
+/// The package document of an exported EPUB.
+const PACKAGE: &str = "OEBPS/content.opf";
+
+/// The links of the `landmarks` navigation of an exported EPUB, if it has
+/// one.
+fn landmarks_navigation(bytes: &[u8]) -> Result<Option<Vec<String>>, Box<dyn std::error::Error>> {
+    let nav = zip_text(bytes, NAV)?;
     assert!(nav.matches("landmarks").count() <= 1, "{nav}");
     Ok(nav.find("<nav epub:type=\"landmarks\"").and_then(|start| {
-        let end = start + nav[start..].find("</nav>")? + "</nav>".len();
-        Some(nav[start..end].to_owned())
+        let end = start + nav[start..].find("</nav>")?;
+        Some(links(&nav[start..end]))
     }))
+}
+
+/// The `<a …>…</a>` elements of `xml`, in order.
+fn links(xml: &str) -> Vec<String> {
+    xml.match_indices("<a ")
+        .filter_map(|(start, _)| {
+            let end = start + xml[start..].find("</a>")? + "</a>".len();
+            Some(xml[start..end].to_owned())
+        })
+        .collect()
 }
 
 #[test]
 fn an_epub_lists_the_landmarks_of_the_book_in_its_navigation() -> Outcome {
     let bytes = export(&marked()?, Format::Epub)?;
     assert_eq!(
-        landmarks_navigation(&bytes)?.as_deref(),
-        Some(
-            "<nav epub:type=\"landmarks\"><ol>\
-<li><a epub:type=\"bodymatter\" href=\"chapter-1.xhtml\">Start</a></li>\
-<li><a epub:type=\"glossary\" href=\"chapter-2.xhtml#chapter-2-anchor-1\">Terms &amp; &lt;words&gt;</a></li>\
-<li><a epub:type=\"endnotes\" href=\"chapter-2.xhtml#chapter-2-anchor-2\">Notes</a></li>\
-</ol></nav>"
-        )
+        landmarks_navigation(&bytes)?,
+        Some(vec![
+            "<a epub:type=\"bodymatter\" href=\"chapter-1.xhtml\">Start</a>".to_owned(),
+            "<a epub:type=\"glossary\" href=\"chapter-2.xhtml#chapter-2-anchor-1\">Terms &amp; &lt;words&gt;</a>".to_owned(),
+            "<a epub:type=\"endnotes\" href=\"chapter-2.xhtml#chapter-2-anchor-2\">Notes</a>".to_owned(),
+        ])
     );
     Ok(())
 }
@@ -444,7 +458,7 @@ fn an_epub_lists_the_landmarks_of_the_book_in_its_navigation() -> Outcome {
 #[test]
 fn an_epub_lists_the_landmarks_with_an_epub_2_type_in_its_guide() -> Outcome {
     let bytes = export(&marked()?, Format::Epub)?;
-    let opf = zip_text(&bytes, "OEBPS/content.opf")?;
+    let opf = zip_text(&bytes, PACKAGE)?;
     for reference in [
         "<reference type=\"text\" title=\"Start\" href=\"chapter-1.xhtml\"/>",
         "<reference type=\"glossary\" title=\"Terms &amp; &lt;words&gt;\" href=\"chapter-2.xhtml#chapter-2-anchor-1\"/>",
@@ -452,7 +466,23 @@ fn an_epub_lists_the_landmarks_with_an_epub_2_type_in_its_guide() -> Outcome {
     ] {
         assert!(opf.contains(reference), "{reference} in {opf}");
     }
-    assert_eq!(opf.matches("<reference ").count(), 4, "{opf}");
+    assert_eq!(opf.matches("<reference ").count(), 3, "{opf}");
+    Ok(())
+}
+
+#[test]
+fn a_landmark_without_an_epub_2_type_is_in_the_guide_as_another_type() -> Outcome {
+    let mut book = Book::new("Introduced", "en")?;
+    book.add_chapter("one.md", "# Before\n\nText.\n")?;
+    book.set_landmarks(vec![Landmark::new("introduction", "", "one.md")])?;
+    let bytes = export(&book, Format::Epub)?;
+    let opf = zip_text(&bytes, PACKAGE)?;
+    assert!(
+        opf.contains(
+            "<guide>\n    <reference type=\"other.introduction\" title=\"Introduction\" href=\"chapter-1.xhtml\"/>\n  </guide>"
+        ),
+        "{opf}"
+    );
     Ok(())
 }
 
@@ -519,15 +549,16 @@ fn the_landmarks_of_an_epub_are_those_of_the_book_when_it_is_imported_again() ->
 fn an_epub_lists_its_cover_page_as_a_landmark() -> Outcome {
     let bytes = export(&book()?, Format::Epub)?;
     assert_eq!(
-        landmarks_navigation(&bytes)?.as_deref(),
-        Some(
-            "<nav epub:type=\"landmarks\"><ol>\
-<li><a epub:type=\"cover\" href=\"cover.xhtml\">Cover</a></li>\
-</ol></nav>"
-        )
+        landmarks_navigation(&bytes)?,
+        Some(vec![
+            "<a epub:type=\"cover\" href=\"cover.xhtml\">Cover</a>".to_owned()
+        ])
     );
-    let opf = zip_text(&bytes, "OEBPS/content.opf")?;
-    assert!(opf.contains("<reference type=\"cover\""), "{opf}");
+    let opf = zip_text(&bytes, PACKAGE)?;
+    assert!(
+        opf.contains("<reference type=\"cover\" title=\"Cover\" href=\"cover.xhtml\"/>"),
+        "{opf}"
+    );
     Ok(())
 }
 
@@ -537,7 +568,58 @@ fn an_epub_without_landmarks_or_cover_has_no_landmarks_navigation() -> Outcome {
     book.add_chapter("one.md", "# One\n\nText.\n")?;
     let bytes = export(&book, Format::Epub)?;
     assert_eq!(landmarks_navigation(&bytes)?, None);
-    assert!(!zip_text(&bytes, "OEBPS/nav.xhtml")?.contains("landmarks"));
+    assert!(!zip_text(&bytes, NAV)?.contains("landmarks"));
+    assert!(!zip_text(&bytes, PACKAGE)?.contains("<guide"));
+    Ok(())
+}
+
+#[test]
+fn the_contents_of_an_epub_nest_the_entries_of_the_book_by_level() -> Outcome {
+    let bytes = export(&book()?, Format::Epub)?;
+    let nav = zip_text(&bytes, NAV)?;
+    let contents = &nav[..nav.find("</nav>").ok_or("no contents")?];
+    assert_eq!(
+        links(contents),
+        [
+            "<a href=\"chapter-1.xhtml#chapter-1\">The beginning</a>",
+            "<a href=\"chapter-2.xhtml#chapter-2-anchor-2\">The drawing</a>",
+        ]
+    );
+    // The second entry is inside the list of the first.
+    let first = contents.find("The beginning").ok_or("no first entry")?;
+    let inner = contents[first..].find("<ol>").ok_or("no nested list")? + first;
+    assert!(inner < contents.find("The drawing").ok_or("no second entry")?);
+    let ncx = zip_text(&bytes, "OEBPS/toc.ncx")?;
+    assert!(
+        ncx.contains("<docTitle>\n    <text>Winter &amp; Spring</text>"),
+        "{ncx}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_chapter_that_the_contents_do_not_reach_is_listed_by_its_number() -> Outcome {
+    let mut book = Book::new("Untitled parts", "en")?;
+    book.add_chapter("one.md", "# One\n\nText.\n")?;
+    book.add_chapter("two.md", "No heading here.\n")?;
+    let bytes = export(&book, Format::Epub)?;
+    let nav = zip_text(&bytes, NAV)?;
+    assert_eq!(
+        links(&nav),
+        [
+            "<a href=\"chapter-1.xhtml#chapter-1-anchor-1\">One</a>",
+            "<a href=\"chapter-2.xhtml\">Chapter 2</a>",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_epub_carries_the_date_of_the_book() -> Outcome {
+    let mut book = Book::new("Dated", "en")?;
+    book.meta_mut().set_date("1869")?;
+    let bytes = export(&book, Format::Epub)?;
+    assert!(zip_text(&bytes, PACKAGE)?.contains("<dc:date>1869</dc:date>"));
     Ok(())
 }
 
@@ -641,7 +723,7 @@ fn an_epub_carries_diagrams_and_formulas_as_png_resources() -> Outcome {
     assert_eq!(figures.len(), 3, "{names:?}");
     let chapter = zip_text(&bytes, "OEBPS/chapter-1.xhtml")?;
     assert!(chapter.contains("<img src=\"figure-1.png\""), "{chapter}");
-    let package = zip_text(&bytes, "OEBPS/content.opf")?;
+    let package = zip_text(&bytes, PACKAGE)?;
     assert!(package.contains("figure-1.png"), "{package}");
     Ok(())
 }

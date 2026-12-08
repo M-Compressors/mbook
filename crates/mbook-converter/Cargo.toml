@@ -37,7 +37,6 @@ export = [
     "dep:avif-parse",
     "dep:base64",
     "dep:docx-rs",
-    "dep:epub-builder",
     "dep:html-escape",
     "dep:image",
     "dep:krilla",
@@ -56,6 +55,8 @@ export = [
     "dep:textwrap",
     "dep:unpdf",
     "dep:xmlwriter",
+    # The EPUB writer.
+    "rbook/write",
 ]
 
 [dependencies]
@@ -88,7 +89,6 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 pulldown-cmark-to-cmark = { version = "23", optional = true }
 html-escape = { version = "0.3", optional = true }
 xmlwriter = { version = "0.1", optional = true }
-epub-builder = { version = "0.8", default-features = false, features = ["zip-library"], optional = true }
 docx-rs = { version = "0.4.22", default-features = false, optional = true }
 krilla = { version = "0.8", optional = true }
 textwrap = { version = "0.16", optional = true }

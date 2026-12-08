@@ -1,9 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
 ## [v0.3.10](https://github.com/M-Compressors/mbook/releases/tag/v0.3.10) - 2026-12-08
 
 ### Changed
 
+- `mbook-converter`: the EPUB export is written by `rbook`, which already
+  reads EPUB, instead of `epub-builder`. `epub-builder` 0.8 needs `zip` 6,
+  which is under five security advisories; the export only wrote archives
+  and did not reach the affected code, but the vulnerable version is gone
+  from the tree. The landmarks no longer need a second pass over the
+  archive. The written bytes change: the navigation document is
+  `OEBPS/toc.xhtml`; the contents are the entries of the book nested by
+  their levels, without an entry per chapter that repeated the title of its
+  first entry, and with a chapter that no entry leads to listed as
+  `Chapter` and its number; the cover page is no longer an entry of the
+  contents; the NCX is titled with the book; every landmark is in the guide,
+  one that EPUB 2 has no type for as `other.` and its type of EPUB 3, and
+  the guide no longer lists the contents; the package carries the date of
+  the book as `dc:date`, or the time of the export when it has none; and
+  `META-INF/com.apple.ibooks.display-options.xml` is no longer written.
 - `mbook-ui` moves to GPUI Kit 0.13 (gpui-pre 0.3.16, GPUI Fast 0.1.22) and
   `gpui-kit-markdown-editor` 0.6, with their default features off: a desktop
   build no longer compiles upstream GPUI or syntect. On Android it takes the

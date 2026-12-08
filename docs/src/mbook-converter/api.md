@@ -107,7 +107,7 @@ independently of the Rust 1.89 minimum for the default import build.
 
 | Format | Output |
 | --- | --- |
-| EPUB | EPUB 3 with XHTML chapters in reading order, contents, [landmarks](#landmarks-in-an-epub), links, footnotes, metadata, a PNG cover and illustrations, and diagrams and formulas as PNG resources. |
+| EPUB | EPUB 3 with XHTML chapters in reading order, contents, [landmarks](#landmarks-in-an-epub), links, footnotes, metadata, a PNG cover and illustrations, and diagrams and formulas as PNG resources. The contents are those of the book, nested by their levels, in the navigation document and in the NCX of EPUB 2; a chapter that no entry leads to is listed as `Chapter` and its number. The package dates the book with its date, or with the time of the export when it has none. |
 | DOCX | Editable Word paragraphs and headings, [lists numbered by Word](#lists), basic inline styles, PNG pictures, diagrams and formulas, and core metadata. Tables are flattened into paragraphs. |
 | FB2 | FictionBook 2 XML with chapter sections, basic inline styles, metadata and Base64-encoded PNG pictures, diagrams and formulas. An item of a list is a paragraph that opens with its marker. |
 | PDF | A paginated document with selectable text, PNG illustrations, diagrams and formulas, and embedded Noto Sans. Glyph coverage is limited to the bundled font. A formula inside a line is drawn on a line of its own. |
@@ -142,8 +142,8 @@ A Word document exported this way is read back with the same lists.
 
 The [landmarks](../rfcs/0001-mbook-format.md#landmarks-1) of the book are
 listed in the `landmarks` navigation of the EPUB, after the cover page when
-the book has a cover, and, for the kinds that EPUB 2 has a type for, in the
-guide of the package as well. No other writer keeps them.
+the book has a cover, and in the guide of the package as well. No other
+writer keeps them.
 
 - A kind is written as its type of the EPUB structural semantics
   vocabulary: `start` as `bodymatter`, `notes` as `endnotes`,
@@ -151,7 +151,9 @@ guide of the package as well. No other writer keeps them.
   `list-of-figures` and `list-of-tables` as `loi` and `lot`, `copyright` as
   `copyright-page`, and every other kind by its own name. In the guide,
   `start` is `text`, `notes` is `notes`, and `introduction`, `prologue`,
-  `epilogue`, `conclusion`, `afterword` and `appendix` have no reference.
+  `epilogue`, `conclusion`, `afterword` and `appendix`, which EPUB 2 has no
+  type for, are `other.` followed by their type of EPUB 3, such as
+  `other.appendix`.
 - A landmark leads to the document of its chapter, and to the anchor it
   names in it.
 - A landmark without a title gets the name of its kind in English, such as
