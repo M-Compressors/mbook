@@ -864,7 +864,8 @@ fn the_window_of_the_application_opens_and_starts_the_library(cx: &mut TestAppCo
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
     });
-    let (_window, shell) = cx.update(|cx| super::window::open(roots, cx).unwrap());
+    let opening = cx.update(|cx| super::window::open(roots, cx));
+    let (_window, shell) = cx.foreground_executor().block_test(opening).unwrap();
     assert!(shell.read_with(cx, |shell, _| shell.root().is_none()));
     cx.run_until_parked();
     assert!(shell.read_with(cx, |shell, _| shell.root().is_some()));

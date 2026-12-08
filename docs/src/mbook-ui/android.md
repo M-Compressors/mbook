@@ -163,7 +163,7 @@ type an mbook file comes with ([Opening files from the system](architecture.md#o
   device: on some, the handle is drawn over the bottom of the library's bar.
 - **gpui-mobile is a pinned commit** of a fork,
   [Mnwa/gpui-mobile](https://github.com/Mnwa/gpui-mobile), that moves it to
-  the gpui-pre of GPUI Kit 0.11; see [Dependencies](design.md#dependencies).
+  the gpui-pre of GPUI Kit 0.13; see [Dependencies](design.md#dependencies).
 - **Documents are polled.** The interface asks the activity once a second
   for documents it received, for as long as it runs.
 - **No tests run on Android.** The code shared with the desktop is tested

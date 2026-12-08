@@ -445,9 +445,29 @@ fn the_interface_is_resized_in_steps_of_ten_percent(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_page_tone_is_chosen_with_the_keys_alone(cx: &mut TestAppContext) {
     let started = start(cx, 800.0);
-    tab_to(&started, "Sepia", cx);
-    press(&started, "space", cx);
+    // The tones are one stop of Tab, at the chosen one; the arrows move to
+    // the others and choose the tone they reach.
+    tab_to(&started, &super::choices::tone_label(None), cx);
+    for _ in 0..3 {
+        press(&started, "down", cx);
+    }
     assert_eq!(settings(&started, cx).page_tone, Some(PageTone::Sepia));
+}
+
+#[gpui_kit::test]
+fn tab_passes_over_the_page_tones_that_are_not_chosen(cx: &mut TestAppContext) {
+    let started = start(cx, 800.0);
+    tab_to(&started, &super::choices::tone_label(None), cx);
+    press(&started, "tab", cx);
+    let on_a_tone = testing::frame(cx, started.window, |window, _| {
+        super::choices::TONES.iter().any(|tone| {
+            window
+                .try_find_by_label(&super::choices::tone_label(*tone))
+                .and_then(|element| element.focused())
+                == Some(true)
+        })
+    });
+    assert!(!on_a_tone);
 }
 
 #[gpui_kit::test]

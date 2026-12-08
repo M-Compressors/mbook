@@ -164,6 +164,12 @@ fn click(started: &Started, id: &str, cx: &mut TestAppContext) {
     settle(started, cx);
 }
 
+fn at_end(started: &Started, cx: &TestAppContext) -> bool {
+    started
+        .page
+        .read_with(cx, |page, cx| page.view.read(cx).at_end(cx))
+}
+
 fn chapter_of(started: &Started, cx: &TestAppContext) -> usize {
     started.page.read_with(cx, |page, _| page.spot.chapter)
 }
@@ -2246,25 +2252,147 @@ fn search_closes_back_at_the_passage_it_started_from(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_footnote_leads_to_its_definition_and_back(cx: &mut TestAppContext) {
+fn the_text_of_a_footnote_is_shown_with_its_number(cx: &mut TestAppContext) {
+    let text =
+        "# Заметки\n\nАнна сверилась с журналом.[^журнал]\n\n[^журнал]: Запись за вторник.\n";
+    let chapters = [("one.md", text.to_owned())];
+    let started = start_with_mode(cx, 800.0, &chapters, None, false).unwrap();
+    settle(&started, cx);
+    let shown = shown_text(&started, cx);
+    assert!(shown.contains("журналом.1"), "{shown}");
+    assert!(shown.contains("Запись за вторник."), "{shown}");
+}
+
+/// A chapter with a footnote referenced at its start and defined far below.
+fn noted_chapter() -> (String, u32, u32) {
     let middle = "Текст главы продолжается.\n\n".repeat(60);
     let text = format!(
         "# Заметки\n\nАнна сверилась с журналом.[^журнал]\n\n{middle}[^журнал]: Запись за вторник.\n"
     );
+    let reference = u32::try_from(text.find("[^журнал]").unwrap()).unwrap();
     let footnote = u32::try_from(text.find("[^журнал]:").unwrap()).unwrap();
-    let chapters = [("one.md", text)];
-    let started = start_with_mode(cx, 800.0, &chapters, None, false).unwrap();
-    settle(&started, cx);
-    let origin = top(&started, cx);
-    testing::frame(cx, started.window, |window, cx| {
-        let at = window.find_by_label("Footnote журнал").bounds().center();
+    (text, reference, footnote)
+}
+
+/// Presses and lets go the pointer on the number drawn for the footnote
+/// reference written at `reference`.
+fn click_note(started: &Started, reference: u32, cx: &mut TestAppContext) {
+    let at = started
+        .page
+        .read_with(cx, |page, cx| {
+            page.view.read(cx).note_reference_point(reference, cx)
+        })
+        .unwrap();
+    testing::frame(cx, started.window, move |window, cx| {
         window.pointer_down(at, gpui_kit::MouseButton::Left, cx);
         window.pointer_up(at, gpui_kit::MouseButton::Left, cx);
     });
+    settle(started, cx);
+}
+
+#[gpui_kit::test]
+fn a_footnote_leads_to_its_definition_and_back(cx: &mut TestAppContext) {
+    let (text, reference, footnote) = noted_chapter();
+    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
     settle(&started, cx);
+    let origin = top(&started, cx);
+    click_note(&started, reference, cx);
+    // The list of footnotes ends the chapter: the text scrolls to its end.
+    assert!(at_end(&started, cx));
     assert!(top(&started, cx) > footnote / 2);
     click(&started, "reader-return", cx);
     assert_eq!(top(&started, cx), origin);
+}
+
+#[gpui_kit::test]
+fn a_footnote_of_a_paged_chapter_leads_to_the_page_of_the_list_and_back(cx: &mut TestAppContext) {
+    let (text, reference, _) = noted_chapter();
+    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, true).unwrap();
+    settle(&started, cx);
+    let origin = top(&started, cx);
+    click_note(&started, reference, cx);
+    let (page, pages) = started
+        .page
+        .read_with(cx, |page, cx| page.view.read(cx).page_number())
+        .unwrap();
+    assert_eq!(page, pages, "the list is on the last page");
+    click(&started, "reader-return", cx);
+    assert_eq!(top(&started, cx), origin);
+}
+
+#[gpui_kit::test]
+fn a_press_beside_a_footnote_reference_does_not_follow_it(cx: &mut TestAppContext) {
+    let (text, reference, _) = noted_chapter();
+    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
+    settle(&started, cx);
+    let origin = top(&started, cx);
+    let at = started
+        .page
+        .read_with(cx, |page, cx| {
+            page.view.read(cx).note_reference_point(reference, cx)
+        })
+        .unwrap();
+    let beside = gpui_kit::point(at.x + gpui_kit::px(60.0), at.y);
+    testing::frame(cx, started.window, move |window, cx| {
+        window.pointer_down(beside, gpui_kit::MouseButton::Left, cx);
+        window.pointer_up(beside, gpui_kit::MouseButton::Left, cx);
+    });
+    settle(&started, cx);
+    assert_eq!(top(&started, cx), origin);
+}
+
+#[gpui_kit::test]
+fn a_footnote_reference_is_followed_only_by_a_left_press_let_go_on_it(cx: &mut TestAppContext) {
+    let (text, reference, _) = noted_chapter();
+    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
+    settle(&started, cx);
+    let origin = top(&started, cx);
+    let at = started
+        .page
+        .read_with(cx, |page, cx| {
+            page.view.read(cx).note_reference_point(reference, cx)
+        })
+        .unwrap();
+    let beside = gpui_kit::point(at.x + gpui_kit::px(60.0), at.y);
+    testing::frame(cx, started.window, move |window, cx| {
+        window.pointer_down(at, gpui_kit::MouseButton::Right, cx);
+        window.pointer_up(at, gpui_kit::MouseButton::Right, cx);
+    });
+    settle(&started, cx);
+    assert_eq!(top(&started, cx), origin, "a right press");
+    testing::frame(cx, started.window, move |window, cx| {
+        window.pointer_down(at, gpui_kit::MouseButton::Left, cx);
+        window.pointer_up(beside, gpui_kit::MouseButton::Left, cx);
+    });
+    settle(&started, cx);
+    assert_eq!(top(&started, cx), origin, "let go beside it");
+}
+
+#[gpui_kit::test]
+fn a_link_of_the_kit_to_a_footnote_is_followed_by_the_reader(cx: &mut TestAppContext) {
+    let (text, reference, footnote) = noted_chapter();
+    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
+    settle(&started, cx);
+    let follow = |destination: &'static str, cx: &mut TestAppContext| {
+        let follow = started
+            .page
+            .read_with(cx, |page, cx| page.view.read(cx).link_follower())
+            .unwrap();
+        testing::frame(cx, started.window, move |window, cx| {
+            follow(destination, window, cx);
+        });
+        settle(&started, cx);
+    };
+    follow("#fn-1", cx);
+    assert!(at_end(&started, cx));
+    assert!(top(&started, cx) > footnote / 2);
+    follow("#fnref-1", cx);
+    let back = top(&started, cx);
+    assert!(back <= reference, "{back}");
+    assert!(!at_end(&started, cx));
+    // Any other link is the reader's as before.
+    follow("#nowhere", cx);
+    assert_eq!(top(&started, cx), back);
 }
 
 #[gpui_kit::test]

@@ -2,8 +2,8 @@
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, TitlebarOptions, WindowBounds,
-    WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Result, Task, TitlebarOptions,
+    WindowBounds, WindowOptions, point, px, size,
 };
 
 use super::shell::Shell;
@@ -22,12 +22,14 @@ const MIN_SIZE: (f32, f32) = (360.0, 480.0);
 
 /// Opens the window, which starts opening the library kept in `roots`.
 ///
-/// The kit must be initialised first.
+/// The kit must be initialised first. The window opens on a later turn of the
+/// loop: the task ends when it is open, and dropping the task first cancels
+/// it.
 ///
 /// # Errors
 ///
-/// When the platform cannot make a window.
-pub(super) fn open(roots: Roots, cx: &mut App) -> Result<(AnyWindowHandle, Entity<Shell>)> {
+/// The task fails when the platform cannot make a window.
+pub(super) fn open(roots: Roots, cx: &mut App) -> Task<Result<(AnyWindowHandle, Entity<Shell>)>> {
     let bounds = Bounds::centered(None, size(px(DEFAULT_SIZE.0), px(DEFAULT_SIZE.1)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

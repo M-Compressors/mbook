@@ -327,23 +327,25 @@ impl EditorPage {
                         },
                     ),
                 )
-                .item(PopupMenuItem::new(t!("editor.chapter.remove")).on_click(
-                    move |_, window, cx| {
-                        let path = remove_path.clone();
-                        remove_page
-                            .update(cx, |this, cx| {
-                                let question = removal_question(
-                                    &this.chapter_name(&path),
-                                    this.session.stored_entries_of(&path),
-                                    this.session.landmarks_into(&path),
-                                );
-                                confirm(question, window, cx, move |this, window, cx| {
-                                    this.remove_chapter(path.clone(), window, cx);
-                                });
-                            })
-                            .ok();
-                    },
-                ))
+                .item(
+                    PopupMenuItem::new(t!("editor.chapter.remove"))
+                        .danger()
+                        .on_click(move |_, window, cx| {
+                            let path = remove_path.clone();
+                            remove_page
+                                .update(cx, |this, cx| {
+                                    let question = removal_question(
+                                        &this.chapter_name(&path),
+                                        this.session.stored_entries_of(&path),
+                                        this.session.landmarks_into(&path),
+                                    );
+                                    confirm(question, window, cx, move |this, window, cx| {
+                                        this.remove_chapter(path.clone(), window, cx);
+                                    });
+                                })
+                                .ok();
+                        }),
+                )
         })
     }
 

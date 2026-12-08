@@ -81,8 +81,8 @@ rbook = { version = "0.7", default-features = false, optional = true }
 quick-xml = { version = "0.42", features = ["encoding", "escape-html"], optional = true }
 # The order of the pages of a comic: `page2` before `page10`.
 alphanumeric-sort = { version = "1.5", optional = true }
-undoc = { version = "0.30", default-features = false, features = ["docx"], optional = true }
-unpdf = { version = "0.56", default-features = false, features = ["raster"], optional = true }
+undoc = { version = "0.31", default-features = false, features = ["docx"], optional = true }
+unpdf = { version = "0.57", default-features = false, features = ["raster"], optional = true }
 # The writers share a stream of CommonMark events.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"], optional = true }
 pulldown-cmark-to-cmark = { version = "23", optional = true }
@@ -96,7 +96,7 @@ avif-decode = { workspace = true, optional = true }
 avif-parse = { version = "2.1", optional = true }
 # Diagrams in Mermaid notation, drawn as SVG; without ELK, whose layout is
 # EPL-2.0, and without math in labels.
-merman = { version = "0.11", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape"], optional = true }
+merman = { version = "0.12", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape", "layout-dagre"], optional = true }
 # Formulas in the notation of KaTeX: parsed, laid out and written as SVG with
 # the glyphs as outlines, so that no font has to be installed.
 ratex-parser = { version = "0.1", optional = true }

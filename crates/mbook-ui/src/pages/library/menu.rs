@@ -96,6 +96,7 @@ pub(super) fn book_menu(
     .item(
         PopupMenuItem::new(t!("library.remove"))
             .icon(IconName::Trash)
+            .danger()
             .on_click(move |_, window, cx| {
                 confirm_remove(key, &title, page_for_remove.clone(), window, cx);
             }),

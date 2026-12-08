@@ -553,7 +553,6 @@ impl ReaderPage {
             view.set_label(title, cx);
             // Before the text: a text is shown when its figures are drawn.
             view.set_figures(prepared.figures.clone(), cx);
-            view.set_notes(prepared.footnotes.clone());
             view.set_chapter(&prepared.text, prepared.blocks.clone(), cx);
             view.set_search(search, cx);
             match arrival {

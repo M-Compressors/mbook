@@ -206,7 +206,3 @@ reader:
   fit_to_window:
     en: "Fit to window"
     ru: "По размеру окна"
-chapter_view:
-  footnote:
-    en: "Footnote %{mark}"
-    ru: "Сноска %{mark}"

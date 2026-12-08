@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Changed
+
+- `mbook-ui` moves to GPUI Kit 0.13 (gpui-pre 0.3.16, GPUI Fast 0.1.22) and
+  `gpui-kit-markdown-editor` 0.6, with their default features off: a desktop
+  build no longer compiles upstream GPUI or syntect. On Android it takes the
+  commit `9661dbb` of the fork Mnwa/gpui-mobile, on gpui-pre 0.3.16.
+- The reader draws footnotes as GitHub does, with GPUI Kit's own footnotes:
+  a raised number at each reference, and the referenced footnotes numbered
+  in a list after the text, each with a `↩` link back. A click on a
+  reference still goes to its footnote, on its page in paged mode, and
+  Escape or **Return to previous passage** still comes back.
+- In the settings, the page tones are one stop of Tab; the arrow keys move
+  between them and choose the one they reach.
+- Remove commands in the library and the editor menus are drawn as
+  destructive.
+- `mbook-converter`: `merman` 0.12, with its `layout-dagre` feature for
+  flowcharts, still without ELK; `undoc` 0.31; `unpdf` 0.57.
+
 ## [v0.3.9](https://github.com/M-Compressors/mbook/releases/tag/v0.3.9) - 2026-11-27
 
 ### Added

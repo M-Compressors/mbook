@@ -338,17 +338,19 @@ impl EditorPage {
             .item(shift(unnest(), false, moves.unnest))
             .separator()
             .item(
-                PopupMenuItem::new(t!("editor.entry.remove")).on_click(move |_, window, cx| {
-                    let question = remove_question(&title, moves.last);
-                    remove_page
-                        .update(cx, |_, cx| {
-                            confirm(question, window, cx, move |this, window, cx| {
-                                let change = ContentsChange::Remove { index };
-                                this.edit_contents(change, window, cx);
-                            });
-                        })
-                        .ok();
-                }),
+                PopupMenuItem::new(t!("editor.entry.remove"))
+                    .danger()
+                    .on_click(move |_, window, cx| {
+                        let question = remove_question(&title, moves.last);
+                        remove_page
+                            .update(cx, |_, cx| {
+                                confirm(question, window, cx, move |this, window, cx| {
+                                    let change = ContentsChange::Remove { index };
+                                    this.edit_contents(change, window, cx);
+                                });
+                            })
+                            .ok();
+                    }),
             )
         })
     }

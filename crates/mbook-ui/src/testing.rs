@@ -3,10 +3,11 @@
 use std::fs;
 use std::sync::Arc;
 
+use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, IntoElement, Point, Render,
-    TestAppContext, Window, WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, Render, TestAppContext,
+    Window, px, size,
 };
 use tempfile::TempDir;
 
@@ -72,6 +73,11 @@ impl Fixture {
 
 /// Opens a headless window `width` by `height` pixels holding a view, with the
 /// Kit initialised and motion reduced so that nothing waits for a clock.
+///
+/// `gpui_kit::open_window` opens a window on a later turn of the loop and takes
+/// a `'static` builder; a test builds its view from its own locals, so this
+/// opens the synchronous window of the test context and mounts the same root
+/// of the Kit around the view.
 pub(crate) fn open<V: Render>(
     cx: &mut TestAppContext,
     width: f32,
@@ -81,20 +87,14 @@ pub(crate) fn open<V: Render>(
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
-        let bounds = Bounds {
-            origin: Point::default(),
-            size: size(px(width), px(height)),
-        };
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..WindowOptions::default()
-            },
-            cx,
-            |window, cx| cx.new(|cx| build(window, cx)),
-        )
-        .unwrap()
-    })
+    });
+    let mut content = None;
+    let window = cx.open_window(size(px(width), px(height)), |window, cx| {
+        let view = cx.new(|cx| build(window, cx));
+        content = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (window.into(), content.unwrap())
 }
 
 /// Draws a frame of the window and lets `inspect` look at it.

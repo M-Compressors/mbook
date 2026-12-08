@@ -58,11 +58,14 @@ pub fn run(application: Application, roots: Roots, files: Vec<PathBuf>) {
         cx.background_executor()
             .spawn(async { file_types::register() })
             .detach();
-        if window::open(roots, cx).is_err() {
-            // Without a window there is nothing to show an error in.
-            cx.quit();
-            return;
-        }
+        let opening = window::open(roots, cx);
+        cx.spawn(async move |cx| {
+            if opening.await.is_err() {
+                // Without a window there is nothing to show an error in.
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

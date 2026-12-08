@@ -52,13 +52,15 @@ open.
 
 ## Dependencies
 
-Checked on 2026-11-21 against crates.io. A crate only this package uses is
+Checked on 2026-11-21 against crates.io; GPUI Kit, its editor and
+gpui-mobile again on 2026-12-08. A crate only this package uses is
 declared in its own manifest; the manifest of the workspace keeps what
 several packages share.
 
 | Crate | Version, last release | License | Used for |
 | --- | --- | --- | --- |
-| `gpui-kit`, features `gpui-fast`, `tree-sitter-markdown`, `tree-sitter-bash`, `tree-sitter-toml` | 0.11.0, 2026-11-23 | Apache-2.0 | The interface; brings GPUI Fast 0.1. The grammars highlight Markdown in the editor, and the configurations of agents in the settings |
+| `gpui-kit`, without default features; features `component`, `assets`, `x11`, `tree-sitter-markdown`, `tree-sitter-bash`, `tree-sitter-toml`, with `gpui-fast` on the desktop and `gpui-pre` on Android | 0.13.0, 2026-12-07 | Apache-2.0 | The interface; brings GPUI Fast 0.1.22 on the desktop and gpui-pre 0.3.16 on Android. The grammars highlight Markdown in the editor, and the configurations of agents in the settings |
+| `gpui-kit-markdown-editor`, without default features; `gpui-fast` on the desktop and `gpui-pre` on Android | 0.6.0, 2026-12-08; repository pushed 2026-12-08 | Apache-2.0 | The block editor of Visual; it follows the minor versions of GPUI Kit one for one |
 | `rfd` | 0.17.2 | MIT | Native book and picture pickers with extension filters |
 | `robius-share`, desktop only | 0.3.0, 2026-07-18; Project Robius, repository pushed 2026-11-13 | MIT | The share sheet of the platform; Rust 1.77. On Windows it brings `windows` 0.56 beside the versions GPUI uses |
 | `mimalloc3` | 0.1.61, 2026-11-17 | MIT | The allocator of the binary |
@@ -74,7 +76,7 @@ several packages share.
 | `sys-locale` | 0.3.2, 2024-11-01; 1Password | MIT OR Apache-2.0 | The languages of the system in order of preference, on every platform including Android |
 | `icu_plurals`, `icu_locale_core` | 2.4.0, 2026-10-22; ICU4X of Unicode; `icu_locale_core` already in the tree | Unicode-3.0 | The plural category of a count |
 | `uuid`, `tempfile`, `thiserror`, `markdown` | The versions of the workspace | | Keys; files of imports; errors; block offsets |
-| `gpui-pre-mobile` (gpui-mobile), Android only | Commit `d3eddb8` of the fork [Mnwa/gpui-mobile](https://github.com/Mnwa/gpui-mobile), branch `gpui-pre-0.3.14`, 2026-11-27; upstream [longbridge/gpui-mobile](https://github.com/longbridge/gpui-mobile) pushed 2026-11-03 | GPL-3.0-or-later OR AGPL-3.0-or-later OR Apache-2.0, used under Apache-2.0 | The GPUI platform of Android: window, input, renderer, document picker and, with its `clipboard` feature, the clipboard of the system; its Java activities and emoji font go into the APK |
+| `gpui-pre-mobile` (gpui-mobile), Android only | Commit `9661dbb` of the fork [Mnwa/gpui-mobile](https://github.com/Mnwa/gpui-mobile), branch `gpui-pre-0.3.14`, 2026-12-08; upstream [longbridge/gpui-mobile](https://github.com/longbridge/gpui-mobile) pushed 2026-11-03 | GPL-3.0-or-later OR AGPL-3.0-or-later OR Apache-2.0, used under Apache-2.0 | The GPUI platform of Android: window, input, renderer, document picker and, with its `clipboard` feature, the clipboard of the system; its Java activities and emoji font go into the APK |
 | `android-activity`, `android_logger`, `log` (in `mbook-android`) | 0.6, 0.15, 0.4 | MIT OR Apache-2.0 | `NativeActivity` glue that calls `android_main`; logcat |
 | `jni`, `log`, Android only | 0.22, the version gpui-mobile uses; 0.4 | MIT OR Apache-2.0 | Asking the activity for the documents it received; logging a Java exception |
 | `windows-registry`, Windows only | 0.100.0, of windows-rs; Rust 1.95. GPUI keeps 0.6.1, so the tree holds both | MIT OR Apache-2.0 | Registering the book formats for the current user; a safe API, so the crate keeps `unsafe_code` forbidden |
@@ -86,10 +88,10 @@ several packages share.
 
 gpui-mobile is taken from a fork, pinned to a commit: its only release on
 crates.io, 0.1.0, is built for gpui-pre 0.3.5, its `main` is on 0.3.10, and
-GPUI Kit 0.11 pins gpui-pre 0.3.14. Cargo keeps one gpui-pre 0.3 in a build,
+GPUI Kit 0.13 pins gpui-pre 0.3.16. Cargo keeps one gpui-pre 0.3 in a build,
 so the platform must be on the same one as the Kit. The fork starts from the
 commit of [longbridge/gpui-mobile#56](https://github.com/longbridge/gpui-mobile/pull/56),
-which moved it to 0.3.12, and moves it to 0.3.14: the pins, and the
+which moved it to 0.3.12, and moves it to 0.3.14 and then 0.3.16: the pins, and the
 `gpui-pre-wgpu` it vendors for its `offscreen` feature, which mbook does not
 enable. Its default features bring about thirty platform modules (camera,
 contacts, location, notifications…); they are off. Its README calls it an
@@ -147,6 +149,8 @@ Ruled out:
   library.
 - **A stored place is approximate after an edit** of its chapter.
 - **A second minimum Rust version** in the workspace.
+- **The footnotes of a scrolling chapter end it without room** for the
+  controls of the reader, which the Kit would otherwise put before them.
 - **Two engines.** Android runs on gpui-pre, the desktop on GPUI Fast. The
   code is the same and the tests run on GPUI Fast only; a difference of the
   engines shows on a phone first.
@@ -167,7 +171,7 @@ Ruled out:
 | --- | --- | --- | --- |
 | Toolkit | GPUI Kit on GPUI Fast | | Decided by the format author. |
 | Engine on Android | gpui-pre, with the platform of gpui-mobile | GPUI Fast with a platform of this repository | GPUI Fast has no Android platform; for iOS its platform crate takes the iOS crate of gpui-pre. gpui-mobile is the only Android platform for GPUI and is written for gpui-pre; writing one is most of gpui-mobile again. The application compiles and its tests pass on gpui-pre unchanged. |
-| Source of gpui-mobile | A commit of the fork Mnwa/gpui-mobile on the gpui-pre of GPUI Kit 0.11 | The commit of longbridge/gpui-mobile#56 with GPUI Kit 0.10; waiting for upstream to reach gpui-pre 0.3.14 | The Kit and the platform must share one gpui-pre, and upstream has no commit on 0.3.14. The move needed no change to the code of gpui-mobile, only to the renderer it vendors for a feature mbook leaves off, so the fork is a small difference to give back upstream. |
+| Source of gpui-mobile | A commit of the fork Mnwa/gpui-mobile on the gpui-pre of GPUI Kit 0.13 | The commit of longbridge/gpui-mobile#56 with GPUI Kit 0.10; waiting for upstream to reach gpui-pre 0.3.16 | The Kit and the platform must share one gpui-pre, and upstream has no commit on 0.3.14. The move needed no change to the code of gpui-mobile, only to the renderer it vendors for a feature mbook leaves off, so the fork is a small difference to give back upstream. |
 | The Android entry point | A crate of its own, `mbook-android`, with the lints of the workspace but `unsafe_code` denied, and one `#[expect]` on `android_main` | `android_main` in `mbook-ui`; the host-driven entry point of gpui-mobile | `#[unsafe(no_mangle)]` is unsafe code, which `mbook-ui` forbids, and a forbidden lint cannot be expected. The host-driven entry point survives a recreated activity but needs JNI functions of this crate and an activity of its own. |
 | Packing the APK | `android.sh`: `javac`, `d8`, `aapt2`, `zipalign` and `apksigner` of the SDK | Gradle; `cargo-apk`; `xbuild` | See Ruled out under [Dependencies](#dependencies). |
 | System bars on Android | Opt out of the edge-to-edge layout of API 35, and pad views by the bars gpui-mobile measures | `targetSdkVersion` 34; JNI code of this crate that reads `WindowInsets` | gpui-mobile reads the bars from the content view, which edge-to-edge makes the whole screen. API 34 leaves the current target of Google Play behind; JNI code needs a second Java activity. |
@@ -189,7 +193,9 @@ Ruled out:
 | The language at start | The first language of the system the interface has, else English | The first language of the system, else English; English always | A Russian speaker whose system lists German first still gets Russian; a language without a translation would be all fallback. |
 | The language setting | System language, then every language named in itself; stored by its code, no row while it follows the system | The names in the current language | A person who cannot read the current language finds theirs. No row keeps a change of the system's language working, as for the page tone. |
 | The language in tests | Never set: the tests run in English and a test checks the language `Appearance` chooses, not the text | Setting it per test | The language of `rust-i18n` belongs to the process, and the tests of a crate run on several threads at once. |
-| File picker filters | Native dialogs through `rfd` | GPUI file prompts | GPUI Kit 0.11 cannot pass extension filters to its platform picker. |
+| File picker filters | Native dialogs through `rfd` | GPUI file prompts | GPUI Kit 0.13 cannot pass extension filters to its platform picker. |
+| Features of GPUI Kit | Default features off; the engine of each target and the tree-sitter grammars named | The default features | Since GPUI Kit 0.12 upstream GPUI is a default feature: with the defaults a desktop build compiles both engines, and syntect beside tree-sitter, whose highlighter wins when both are on. |
+| Footnotes in the reader | The Kit draws them as GitHub does; the chapter view numbers them as the Kit does, and follows a press on a reference itself, found with the hit testing of the Kit | Footnote references drawn by a plugin of the chapter view as `[label]` buttons, with the definitions in place; the Kit following its own links; rewriting each definition so that the Kit keeps it in place | Chosen by the format author on 2026-12-08. Since GPUI Kit 0.13 the Kit takes the definitions out before any plugin runs and lists only the footnotes it numbered, so a plugin that claims the references leaves the footnotes undrawn. RFC 0001 asks for footnotes as GitHub renders them. The Kit follows a link by scrolling its own list, which goes to the wrong place in a paged text and records nothing for **Return to previous passage**. |
 | Sending a book to other people | The share sheet of the platform through `robius-share`, with the mbook file | Share links of social networks; code of this crate on AppKit and WinRT | A share link carries text and a web address, and a library book has no address. Calling the platform directly needs `unsafe`, which the workspace forbids; `robius-share` keeps it in a maintained crate. |
 | How agents reach the books | An MCP server inside the application, over Streamable HTTP on the loopback address | A command-line program over the files; an MCP server over stdio in a crate of its own | The application owns the files of the library and its catalogue, and a book open in the editor would race another writer. Inside the application an agent edits through the session the editor uses, so a person sees the changes at once and is asked before a removal in the window. The cost is that the application must be open. Stdio would need the client to start the application. |
 | The MCP library | `rmcp`, the official Rust SDK | Our own JSON-RPC and Streamable HTTP | The protocol changes often (the skills extension, sessions dropped in 2026-07-28); `rmcp` follows it and checks `Host` and `Origin` against DNS rebinding. |

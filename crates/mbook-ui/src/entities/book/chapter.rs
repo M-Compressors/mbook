@@ -23,8 +23,6 @@ pub(crate) struct PreparedChapter {
     pub(crate) blocks: Vec<u32>,
     /// Every link destination of the text, as the Markdown parser reports it.
     pub(crate) links: HashMap<String, Target>,
-    /// The source byte offsets of GFM footnote definitions by identifier.
-    pub(crate) footnotes: HashMap<String, u32>,
     /// Every picture destination of the text that is a picture of the book.
     pub(crate) pictures: HashMap<String, PictureRef>,
     /// Every picture destination of the text that is a diagram or a formula
@@ -108,7 +106,6 @@ pub(super) struct Analysis {
     pub(super) blocks: Vec<u32>,
     /// The destination of every link, once each.
     pub(super) links: Vec<String>,
-    pub(super) footnotes: HashMap<String, u32>,
     /// The destination of every picture, once each.
     pub(super) pictures: Vec<String>,
     /// The destination of every picture shown through a link reference
@@ -212,15 +209,6 @@ fn visit(
     seen: &mut (HashSet<String>, HashSet<String>),
 ) {
     let (link, picture) = match node {
-        Node::FootnoteDefinition(definition) => {
-            if let Some(position) = definition.position.as_ref() {
-                analysis
-                    .footnotes
-                    .entry(definition.identifier.clone())
-                    .or_insert_with(|| to_offset(position.start.offset));
-            }
-            (None, None)
-        }
         Node::Link(link) => (Some(link.url.as_str()), None),
         Node::Image(image) => (None, Some(image.url.as_str())),
         Node::LinkReference(reference) => (
@@ -278,7 +266,6 @@ mod tests {
             text: String::new(),
             blocks: blocks.to_vec(),
             links: HashMap::new(),
-            footnotes: HashMap::new(),
             pictures: HashMap::new(),
             figures: FigureSources::default(),
         }

@@ -167,6 +167,54 @@ fn the_requested_offset_within_a_block_is_restored(cx: &mut TestAppContext) {
     assert_eq!(top(&started, cx), target + 5);
 }
 
+/// A chapter of 60 paragraphs with a footnote referenced in the first and
+/// defined after the fifth.
+fn noted_chapter() -> String {
+    let mut text = chapter(60);
+    text = text.replacen(
+        "Paragraph 1 says something",
+        "Paragraph 1[^n] says something",
+        1,
+    );
+    let after_fifth = text.find("Paragraph 6 says").unwrap();
+    text.insert_str(after_fifth, "[^n]: The note.\n\n");
+    text
+}
+
+#[gpui_kit::test]
+fn a_place_after_a_footnote_definition_is_restored_exactly(cx: &mut TestAppContext) {
+    for given in [true, false] {
+        let started = start(cx, 800.0, 400.0);
+        let text = noted_chapter();
+        let target = offset_of(&text, "Paragraph 30 says");
+        started.view.update(cx, |view, cx| {
+            if given {
+                view.set_chapter(&text, blocks::block_offsets(&text), cx);
+            } else {
+                view.set_text(&text, cx);
+            }
+            view.reveal(target + 5, cx);
+        });
+        settle(&started, cx);
+        assert_eq!(top(&started, cx), target + 5, "given blocks: {given}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_scrolling_text_with_footnotes_ends_with_their_list(cx: &mut TestAppContext) {
+    let started = start(cx, 800.0, 400.0);
+    let text = noted_chapter();
+    started.view.update(cx, |view, cx| {
+        view.set_chapter(&text, blocks::block_offsets(&text), cx);
+    });
+    settle(&started, cx);
+    let shown = started.view.read_with(cx, ChapterView::shown_text);
+    let note = shown.find("The note.").unwrap();
+    assert!(note > shown.find("Paragraph 60 says").unwrap(), "{shown:?}");
+    // The room after the text would come before the list: there is none.
+    assert!(!shown.contains('\u{2060}'));
+}
+
 #[gpui_kit::test]
 fn the_place_asked_for_is_the_place_until_the_text_is_laid_out(cx: &mut TestAppContext) {
     let started = start(cx, 800.0, 400.0);

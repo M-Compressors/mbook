@@ -18,12 +18,13 @@ or a review keeps.
 
 - A shell must stay a shell: it sets the global allocator, builds the
   `Application` and the roots, and passes them on.
-- The engine is chosen per target in the manifest. On the desktop
-  `gpui-kit` and `gpui-kit-markdown-editor` are used with the feature
-  `gpui-fast`; on Android without it, on gpui-pre, which is the engine
+- The engine is chosen per target in the manifest. `gpui-kit` and
+  `gpui-kit-markdown-editor` are used without their default features, which
+  would bring upstream GPUI and syntect into every build. On the desktop
+  they get the feature `gpui-fast`; on Android `gpui-pre`, the engine
   gpui-mobile implements its platform for. Cargo leaves the features of a
   target table out of a build for another target, so one build never holds
-  both engines. Application code imports `gpui_kit::*` only and never names
+  both engines. Syntax is highlighted by tree-sitter. Application code imports `gpui_kit::*` only and never names
   `gpui`, `gpui-fast` or `gpui-pre`.
 - Code for one platform is chosen by `cfg(target_os = "android")`. It is kept
   to the file picker, the insets, the export that ends in the share sheet,
@@ -318,7 +319,25 @@ An open book is an entity with two parts.
   plugin draws as empty room as tall as the footer and the bottom inset of
   the window. Scrolled to its end, the text stops above the footer. The
   room is not one of the blocks of the text: offsets, the reading place and
-  the end of the chapter leave it out, and a paged text has none.
+  the end of the chapter leave it out, and a paged text has none. A text
+  with a list of footnotes has none either, because the Kit puts that list
+  after every block, the room included.
+- The Kit draws footnotes as GitHub does: it takes every definition out of
+  its place, raises a number at each reference as a link to `#fn-N`, and
+  lists the referenced footnotes in one block after the text, with links
+  back to `#fnref-N`. The chapter view works out the same numbering from
+  the source (`notes.rs`), so its map from blocks to list items
+  (`blocks::Items`) leaves the definitions out and ends with the list; a
+  place inside a footnote is the start of the list. The Kit would follow a
+  footnote link by scrolling its own list, which a paged text does not use
+  and which leaves nothing to return to. The view therefore catches a press
+  on a reference before the Kit does: the Kit's hit testing gives the
+  source offset under the pointer and the caret boxes at the two ends of
+  the reference, and the press is the reader's when it falls between them.
+  It then jumps through `on_note`, which records the passage it left. A
+  link to a footnote activated from the keyboard, by assistive technology
+  or with the middle button reaches the view's link handler and goes the
+  same way.
   The optional paged reader measures the top-level blocks and gives the
   list a viewport exactly as tall as the selected page's content. A short
   last page leaves blank space below it. Page breaks and picture sizes
@@ -690,8 +709,7 @@ other falls back to: a text that has no translation is shown in English.
   `shared::ui::follow_language`; a dialog makes its own when it opens. Text
   made once and kept stays in the language it was made in: a message
   already on the screen, such as the status of an import or a failed
-  update, and the labels of the footnotes of a chapter until the chapter is
-  read again.
+  update.
 - **Not translated**: the names of formats, the name of the application,
   the text of a book, and the messages of the `mbook` and `mbook-converter`
   crates that an error of this crate quotes as its cause.

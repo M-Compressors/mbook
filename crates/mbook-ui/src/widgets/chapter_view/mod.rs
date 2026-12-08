@@ -72,21 +72,24 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::animation::ease_in_cubic;
 use gpui_kit::base::motion::{MotionTransform, Sequence, Transition};
 use gpui_kit::base::text::{
-    MarkdownExtensions, RangeHighlight, TextView, TextViewState, TextViewStyle,
+    CaretAffinity, MarkdownExtensions, RangeHighlight, TextView, TextViewState, TextViewStyle,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, DispatchPhase, ElementId, Entity,
     EventEmitter, FontWeight, HitboxBehavior, Hsla, ImageCacheError, ImageSource,
-    InteractiveElement as _, IntoElement, ListOffset, ListState, MouseButton, ParentElement as _,
-    Pixels, Render, RenderImage, Role, ScrollDelta, ScrollEvent, SharedString, SharedUri,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _,
-    TouchPhase, WeakEntity, Window, canvas, div, point, px, relative, rems,
+    InteractiveElement as _, IntoElement, ListOffset, ListState, MouseButton, MouseDownEvent,
+    MouseUpEvent, ParentElement as _, Pixels, Point, Render, RenderImage, Role, ScrollDelta,
+    ScrollEvent, SharedString, SharedUri, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, TestSupportExt as _, TouchPhase, WeakEntity, Window, canvas, div, point,
+    px, relative, rems,
 };
 
+use self::blocks::Items;
 use self::enlarge::{BlockPictures, SourceOf};
 use self::figures::{BlockFigures, LineFigures, Stage, Table};
+use self::notes::Footnotes;
 use self::pages::{Block, BlockKind, Measures, Page};
 use self::wheel::{Travel, Wheel};
 use crate::entities::catalogue::{ReadingFlow, Settings};
@@ -136,6 +139,9 @@ pub(crate) type PictureResolver = Arc<
 /// What happens when a link of the text is followed, with its destination as
 /// written.
 pub(crate) type LinkHandler = Arc<dyn Fn(&str, &mut Window, &mut App) + Send + Sync>;
+
+/// What follows a footnote: given where its target starts in the source.
+type FollowNote = Arc<dyn Fn(u32, &mut Window, &mut App) + Send + Sync>;
 
 /// Which way to move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,9 +222,15 @@ pub(crate) struct ChapterView {
     /// What the Kit shows: `text`, with failed pictures written as their
     /// alternative text. It has the length of `text`.
     shown: SharedString,
-    /// The offsets of the top-level blocks of `text`.
-    blocks: Vec<u32>,
+    /// How the blocks of `text` are laid out in the items of the Kit.
+    items: Items,
+    /// Whether `items` and `notes` are those of `text`.
     blocks_ready: bool,
+    /// The footnotes of `text`, as the Kit numbers them.
+    notes: Arc<Footnotes>,
+    /// Where the footnote reference that a press of the pointer fell on
+    /// leads, until the pointer is let go.
+    pressed_note: Option<u32>,
     label: SharedString,
     pictures: Option<PictureResolver>,
     picture_height: Option<f32>,
@@ -236,8 +248,7 @@ pub(crate) struct ChapterView {
     figure_task: Option<Task<()>>,
     on_link: Option<LinkHandler>,
     on_enlarge: Option<EnlargeHandler>,
-    note_definitions: Arc<HashMap<String, u32>>,
-    on_note: Option<notes::FollowNote>,
+    on_note: Option<FollowNote>,
     placeholders: Placeholders,
     failures: Failures,
     landing: Option<Landing>,
@@ -342,7 +353,8 @@ impl ChapterView {
     }
 
     fn build(paging: Option<Paging>, cx: &mut Context<'_, Self>) -> Self {
-        let state = cx.new(|cx| TextViewState::markdown("", cx));
+        // Hit testing tells which footnote reference a click falls on.
+        let state = cx.new(|cx| TextViewState::markdown("", cx).hit_testable(true));
         let mut subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
         if let Some(appearance) = Appearance::try_global(cx) {
             subscriptions.push(cx.observe(&appearance, |_, _, cx| cx.notify()));
@@ -351,8 +363,10 @@ impl ChapterView {
             state,
             text: SharedString::default(),
             shown: SharedString::default(),
-            blocks: Vec::new(),
+            items: Items::default(),
             blocks_ready: true,
+            notes: Arc::default(),
+            pressed_note: None,
             label: SharedString::default(),
             pictures: None,
             picture_height: None,
@@ -364,7 +378,6 @@ impl ChapterView {
             figure_task: None,
             on_link: None,
             on_enlarge: None,
-            note_definitions: Arc::default(),
             on_note: None,
             placeholders: Arc::default(),
             failures: Arc::default(),
@@ -424,9 +437,10 @@ impl ChapterView {
     }
 
     /// Whether the Kit is given the text followed by [`tail::TAIL`]: a
-    /// scrolling text that has some.
+    /// scrolling text that has some and no list of footnotes, which the Kit
+    /// would put after the room.
     fn has_tail(&self) -> bool {
-        self.paging.is_none() && !self.shown.is_empty()
+        self.paging.is_none() && !self.shown.is_empty() && !self.notes.has_list()
     }
 
     /// What the Kit is given to show when the figures are drawn.
@@ -506,12 +520,9 @@ impl ChapterView {
         });
     }
 
-    /// Sets the note definitions for the next chapter.
-    pub(crate) fn set_notes(&mut self, notes: HashMap<String, u32>) {
-        self.note_definitions = Arc::new(notes);
-    }
-
-    /// Sets the handler for activating an inline footnote marker.
+    /// Tells what to do when a footnote reference or a link back to one is
+    /// followed: it is given where the footnote or the reference starts in
+    /// the source. Without it the Kit follows them in a scrolling text.
     pub(crate) fn on_note(
         &mut self,
         follow: impl Fn(u32, &mut Window, &mut App) + Send + Sync + 'static,
@@ -598,13 +609,9 @@ impl ChapterView {
         let list = self.state.read(cx).list_state();
         if let Some(paging) = &self.paging {
             let (item, part) = paging.anchor;
-            return blocks::offset_of_place(
-                &self.blocks,
-                self.text.len(),
-                list.item_count(),
-                item,
-                part,
-            );
+            return self
+                .items
+                .offset_of_place(self.text.len(), list.item_count(), item, part);
         }
         let top = list.logical_scroll_top();
         let items = self.text_items(list);
@@ -620,7 +627,8 @@ impl ChapterView {
                 0.0
             }
         });
-        blocks::offset_of_place(&self.blocks, self.text.len(), items, top.item_ix, part)
+        self.items
+            .offset_of_place(self.text.len(), items, top.item_ix, part)
     }
 
     /// Moves on: paged, to the next or the previous page, which does nothing
@@ -709,6 +717,26 @@ impl ChapterView {
         self.state.read(cx).rendered_text().as_str().to_owned()
     }
 
+    /// The middle of the number the Kit drew for the footnote reference
+    /// written at the byte `offset`, in window pixels, for tests. `None`
+    /// while it is not painted.
+    #[cfg(test)]
+    pub(crate) fn note_reference_point(&self, offset: u32, cx: &App) -> Option<Point<Pixels>> {
+        let (span, _) = self
+            .notes
+            .references
+            .iter()
+            .find(|(span, _)| span.start == offset)?;
+        let state = self.state.read(cx);
+        let start =
+            state.bounds_for_source_offset(span.start as usize, CaretAffinity::Downstream)?;
+        let end = state.bounds_for_source_offset(span.end as usize, CaretAffinity::Upstream)?;
+        Some(point(
+            (start.left() + end.right()) / 2.0,
+            (start.top() + start.bottom()) / 2.0,
+        ))
+    }
+
     /// The sizes of the placeholders made so far, for tests.
     #[cfg(test)]
     fn placeholder_sizes(&self) -> Vec<(u32, u32)> {
@@ -764,31 +792,54 @@ impl ChapterView {
         if let Ok(mut placeholders) = self.placeholders.lock() {
             placeholders.clear();
         }
-        if let Some(given) = blocks {
-            self.blocks = given;
-            self.blocks_ready = true;
-            drop(self.blocks_task.take());
-        } else {
-            self.blocks = Vec::new();
-            self.blocks_ready = false;
-            let text = self.text.clone();
-            let generation = self.generation;
-            self.blocks_task = Some(cx.spawn(async move |this, cx| {
-                let found = cx
-                    .background_spawn(compute::spawn(move || blocks::block_offsets(&text)))
-                    .await;
-                this.update(cx, |this, cx| {
-                    if this.generation == generation {
-                        this.blocks = found;
-                        this.blocks_ready = true;
-                        cx.notify();
-                    }
-                })
-                .ok();
-            }));
+        self.pressed_note = None;
+        let text = self.text.clone();
+        match blocks {
+            // No footnotes to look for: the blocks are all there is to know.
+            Some(given) if !text.contains("[^") => {
+                self.notes = Arc::default();
+                self.items = Items::new(given, &self.notes);
+                self.blocks_ready = true;
+                drop(self.blocks_task.take());
+            }
+            given => {
+                self.notes = Arc::default();
+                self.items = Items::default();
+                self.blocks_ready = false;
+                let generation = self.generation;
+                self.blocks_task = Some(cx.spawn(async move |this, cx| {
+                    let (items, notes) = cx
+                        .background_spawn(compute::spawn(move || {
+                            let notes = Footnotes::of(&text);
+                            let blocks = given.unwrap_or_else(|| blocks::block_offsets(&text));
+                            (Items::new(blocks, &notes), notes)
+                        }))
+                        .await;
+                    this.update(cx, |this, cx| {
+                        if this.generation == generation {
+                            this.found_blocks(items, notes, cx);
+                        }
+                    })
+                    .ok();
+                }));
+            }
         }
         self.held = !self.figure_sources.is_empty() && self.drawn_in.is_none();
         self.feed(cx);
+        cx.notify();
+    }
+
+    /// Takes the blocks and the footnotes of the text, found in the
+    /// background. A list of footnotes takes the room after a scrolling
+    /// text away, so the text is given to the Kit again.
+    fn found_blocks(&mut self, items: Items, notes: Footnotes, cx: &mut Context<'_, Self>) {
+        let tail = self.has_tail();
+        self.items = items;
+        self.notes = Arc::new(notes);
+        self.blocks_ready = true;
+        if self.has_tail() != tail {
+            self.feed(cx);
+        }
         cx.notify();
     }
 
@@ -944,12 +995,9 @@ impl ChapterView {
             }),
             Landing::End => list.scroll_to_end(),
             Landing::Offset(offset) => {
-                let (item_ix, part) = blocks::place_of_offset(
-                    &self.blocks,
-                    self.text.len(),
-                    self.text_items(&list),
-                    offset,
-                );
+                let (item_ix, part) =
+                    self.items
+                        .place_of_offset(self.text.len(), self.text_items(&list), offset);
                 list.scroll_to(ListOffset {
                     item_ix,
                     offset_in_item: px(0.0),
@@ -987,7 +1035,7 @@ impl ChapterView {
             Landing::Start => 0,
             Landing::End => paging.pages.len().saturating_sub(1),
             Landing::Offset(offset) => {
-                paging.anchor = blocks::place_of_offset(&self.blocks, len, items, offset);
+                paging.anchor = self.items.place_of_offset(len, items, offset);
                 paging.page_of_anchor(measures)
             }
         };
@@ -1092,17 +1140,24 @@ impl ChapterView {
     /// When the Kit and the owner do not agree on the blocks, each counts as
     /// a paragraph, and is divided only if its height is whole lines.
     fn kinds(&self, items: usize) -> Vec<BlockKind> {
-        if self.blocks.len() != items {
+        if !self.items.agree(items) {
             return vec![BlockKind::Text; items];
         }
-        self.blocks
+        let mut kinds: Vec<BlockKind> = self
+            .items
+            .starts()
             .iter()
             .map(|&start| {
                 self.shown
                     .get(start as usize..)
                     .map_or(BlockKind::Text, pages::kind_of)
             })
-            .collect()
+            .collect();
+        if self.items.has_list() {
+            // The list of footnotes.
+            kinds.push(BlockKind::Whole);
+        }
+        kinds
     }
 
     /// The page to draw in this frame and how it is moved: the page that is
@@ -1391,7 +1446,6 @@ impl Render for ChapterView {
             cx,
         );
         let viewport = window.viewport_size().width.as_f32();
-        let on_link = self.on_link.clone();
         let stage = Stage {
             table: self.figures.clone(),
             column,
@@ -1401,11 +1455,7 @@ impl Render for ChapterView {
             enlarge: self.on_enlarge.clone(),
         };
         let source: SourceOf = Arc::new(self.image_source(column, cx));
-        let extensions = self.extensions(
-            stage,
-            Arc::clone(&source),
-            tone.map_or(ink, |tone| tone.colors().link.into()),
-        );
+        let extensions = self.extensions(stage, Arc::clone(&source));
         let style = self.page_style(tone, gap, (page, ink), window, cx);
         let mut view = TextView::new(&self.state)
             .style(style)
@@ -1418,10 +1468,10 @@ impl Render for ChapterView {
             .font_family(font)
             .font_weight(weight)
             .text_color(ink);
-        if let Some(on_link) = on_link {
+        if let Some(follow) = self.link_follower() {
             view = view.on_link_click(move |destination, event, window, cx| {
                 if followed(event) {
-                    on_link(destination, window, cx);
+                    follow(destination, window, cx);
                 }
             });
         }
@@ -1432,7 +1482,9 @@ impl Render for ChapterView {
             .test_support()
             .size_full()
             .flex()
-            .bg(page);
+            .bg(page)
+            .capture_any_mouse_down(cx.listener(Self::press_note))
+            .capture_any_mouse_up(cx.listener(Self::release_note));
         if self.paging.is_none() {
             return article
                 .relative()
@@ -1452,7 +1504,91 @@ impl Render for ChapterView {
 }
 
 impl ChapterView {
-    fn extensions(&self, stage: Stage, source: SourceOf, link_ink: Hsla) -> MarkdownExtensions {
+    /// What following a link of the text does, when the owner follows links
+    /// or footnotes: a link the Kit made to a footnote or back to its
+    /// reference goes to [`Self::on_note`], any other to [`Self::on_link`].
+    /// The Kit follows a click on a link to a footnote itself; what comes
+    /// here is the keyboard, assistive technology and the middle button.
+    pub(crate) fn link_follower(
+        &self,
+    ) -> Option<impl Fn(&str, &mut Window, &mut App) + 'static + use<>> {
+        let (notes, on_note, on_link) = (
+            Arc::clone(&self.notes),
+            self.on_note.clone(),
+            self.on_link.clone(),
+        );
+        (on_link.is_some() || on_note.is_some()).then_some(
+            move |destination: &str, window: &mut Window, cx: &mut App| {
+                if let Some(on_note) = &on_note
+                    && let Some(target) = notes.target(destination)
+                {
+                    on_note(target, window, cx);
+                } else if let Some(on_link) = &on_link {
+                    on_link(destination, window, cx);
+                }
+            },
+        )
+    }
+
+    /// Where the footnote reference drawn under `position` leads, when the
+    /// owner follows footnotes: the number the Kit draws for a reference
+    /// spans the carets at the two ends of its source.
+    fn note_at(&self, position: Point<Pixels>, cx: &App) -> Option<u32> {
+        if self.on_note.is_none() || self.notes.references.is_empty() {
+            return None;
+        }
+        let state = self.state.read(cx);
+        let hit = state.source_offset_for_point(position)?;
+        let offset = u32::try_from(hit.offset()).ok()?;
+        self.notes.references_at(offset).find_map(|(span, target)| {
+            let start = state.bounds_for_source_offset(
+                usize::try_from(span.start).ok()?,
+                CaretAffinity::Downstream,
+            )?;
+            let end = state.bounds_for_source_offset(
+                usize::try_from(span.end).ok()?,
+                CaretAffinity::Upstream,
+            )?;
+            let across = start.left() <= position.x && position.x <= end.right();
+            let down = start.top() <= position.y && position.y <= start.bottom();
+            (across && down).then_some(target)
+        })
+    }
+
+    /// A press on a footnote reference is the reader's: the Kit neither
+    /// starts a selection with it nor follows the link inside its list.
+    fn press_note(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        self.pressed_note = None;
+        if event.button != MouseButton::Left {
+            return;
+        }
+        self.pressed_note = self.note_at(event.position, cx);
+        if self.pressed_note.is_some() {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Follows the footnote reference the pointer was pressed and let go on.
+    fn release_note(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(pressed) = self.pressed_note.take() else {
+            return;
+        };
+        cx.stop_propagation();
+        if event.button != MouseButton::Left || self.note_at(event.position, cx) != Some(pressed) {
+            return;
+        }
+        if let Some(on_note) = self.on_note.clone() {
+            // The owner moves this view: not while it is being updated.
+            window.defer(cx, move |window, cx| on_note(pressed, window, cx));
+        }
+    }
+
+    fn extensions(&self, stage: Stage, source: SourceOf) -> MarkdownExtensions {
         // The plugins read the table when the text is parsed, so the parser
         // is the same whatever the table holds: its revision never changes.
         let pictures = stage.enlarge.clone().map(|enlarge| BlockPictures {
@@ -1466,21 +1602,10 @@ impl ChapterView {
             Some(pictures) => extensions.plugin(pictures),
             None => extensions,
         };
-        let extensions = extensions
+        extensions
             .plugin(LineFigures(stage))
-            .plugin(tail::EndRoom(self.end_room));
-        let extensions = if let Some(follow) = self.on_note.clone()
-            && !self.note_definitions.is_empty()
-        {
-            extensions.plugin(notes::Notes {
-                definitions: self.note_definitions.clone(),
-                follow,
-                ink: link_ink,
-            })
-        } else {
-            extensions
-        };
-        extensions.parser_revision(1)
+            .plugin(tail::EndRoom(self.end_room))
+            .parser_revision(1)
     }
 
     fn page_style(

@@ -121,7 +121,9 @@ Compact
   a line of text, a picture that is a link and a reference-style picture
   `![…][name]` do not open.
 - Links, GFM footnote references and contents entries can be followed and
-  revisited with Escape or **Return to previous passage**.
+  revisited with Escape or **Return to previous passage**. Footnotes are
+  numbered and listed after the text; the `↩` after a footnote leads back
+  to where it is referenced.
   A web link opens in the system browser. A book reopens at its saved
   chapter and source offset.
 
