@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [v0.3.10](https://github.com/M-Compressors/mbook/releases/tag/v0.3.10) - 2026-12-08
 
 ### Changed
 

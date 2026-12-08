@@ -13,6 +13,29 @@ screen, and needs neither a web engine nor an XML parser to show.
 
 One book, one machine: [how it was measured][measured].
 
+<p align="center">
+  <img src="crates/mbook-ui/assets/icon.png" alt="The mbook app icon" width="96" height="96">
+</p>
+
+<h3 align="center">Your library, a reader and an editor in one app</h3>
+
+<p align="center">
+  Import an EPUB, FB2, PDF or Word file and it becomes a compact mbook book.<br>
+  Read it with search and pictures that fit the page, edit it in place, and
+  export it back to any of eight formats.
+</p>
+
+<p align="center">
+  <a href="https://github.com/M-Compressors/mbook/releases/latest"><img src="https://img.shields.io/badge/Download-macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
+  <a href="https://github.com/M-Compressors/mbook/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/M-Compressors/mbook/releases/latest"><img src="https://img.shields.io/badge/Download-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/M-Compressors/mbook/releases/latest"><img src="https://img.shields.io/github/v/release/M-Compressors/mbook?label=latest%20release" alt="Latest release"></a>
+  · Free and open source · macOS on Apple silicon and Intel, Windows x64, Android arm64
+</p>
+
 This repository holds the format specification, `mbook`, the Rust library
 that reads and writes it, `mbook-converter`, which turns books in other
 formats into mbook and back, and `mbook-ui`, an application to read and edit
