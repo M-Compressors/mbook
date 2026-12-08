@@ -156,7 +156,7 @@ pub(crate) fn is_kit_decoration(path: &str) -> bool {
             .iter()
             .any(|part| path.ends_with(part)))
         || path
-            .rsplit_once(r#"Name("gpui_component::title_bar::ControlIcon"), "#)
+            .rsplit_once(r#"Name("gpui_component::title_bar::WindowControl"), "#)
             .is_some_and(|(_, control)| {
                 matches!(
                     control,
@@ -172,7 +172,7 @@ pub(crate) fn is_kit_decoration(path: &str) -> bool {
 fn kit_window_controls_are_outside_the_page_accessibility_checks() {
     for control in ["minimize", "maximize", "restore", "close"] {
         let path = format!(
-            r#"[Name("gpui_component::title_bar::TitleBar"), Name("title-bar"), Name("gpui_component::title_bar::WindowControls"), Name("window-controls"), Name("gpui_component::title_bar::ControlIcon"), Name("{control}")]"#
+            r#"[Name("gpui_component::title_bar::TitleBar"), Name("title-bar"), Name("gpui_component::title_bar::WindowControls"), Name("window-controls"), Name("gpui_component::title_bar::WindowControl"), Name("{control}")]"#
         );
         assert!(is_kit_decoration(&path), "{path}");
     }

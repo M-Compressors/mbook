@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-### Changed
-
 ## [v0.3.10](https://github.com/M-Compressors/mbook/releases/tag/v0.3.10) - 2026-12-08
 
 ### Changed
@@ -38,6 +36,13 @@
   destructive.
 - `mbook-converter`: `merman` 0.12, with its `layout-dagre` feature for
   flowcharts, still without ELK; `undoc` 0.31; `unpdf` 0.57.
+
+### Fixed
+
+- `mbook-ui`: the accessibility tests pass on Windows again. GPUI Kit 0.13
+  renamed the element of a window button from `ControlIcon` to
+  `WindowControl`, and the tests still left only the old name out of their
+  checks.
 
 ## [v0.3.9](https://github.com/M-Compressors/mbook/releases/tag/v0.3.9) - 2026-11-27
 
