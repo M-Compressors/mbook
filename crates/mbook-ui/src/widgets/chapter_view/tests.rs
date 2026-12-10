@@ -297,126 +297,6 @@ fn the_end_of_a_chapter_is_the_end(cx: &mut TestAppContext) {
     assert!(started.view.read_with(cx, ChapterView::at_end));
 }
 
-/// The bottom of the last item of the text and the bottom of the viewport of
-/// the list, in window pixels.
-fn end_of_text(started: &Started, cx: &mut TestAppContext) -> (f32, f32) {
-    started.view.read_with(cx, |view, cx| {
-        let viewport = view.state.read(cx).list_state().viewport_bounds();
-        (view.end_of_text(cx).unwrap(), viewport.bottom().as_f32())
-    })
-}
-
-#[gpui_kit::test]
-fn the_end_of_a_scrolled_text_stops_above_the_room_after_it(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    let text = chapter(30);
-    started.view.update(cx, |view, cx| {
-        view.set_chapter(&text, blocks::block_offsets(&text), cx);
-    });
-    settle(&started, cx);
-    started.view.update(cx, |view, cx| {
-        view.set_end_room(120.0, cx);
-        view.reveal_end(cx);
-    });
-    settle(&started, cx);
-
-    let (text_bottom, viewport) = end_of_text(&started, cx);
-    assert!(
-        (viewport - 120.0 - text_bottom).abs() < 1.0,
-        "{text_bottom} of {viewport}"
-    );
-    assert!(started.view.read_with(cx, ChapterView::at_end));
-}
-
-#[gpui_kit::test]
-fn room_asked_for_before_the_text_is_laid_out_is_left_after_it(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    let text = chapter(30);
-    started.view.update(cx, |view, cx| {
-        view.set_chapter(&text, blocks::block_offsets(&text), cx);
-        view.set_end_room(80.0, cx);
-        view.reveal_end(cx);
-    });
-    settle(&started, cx);
-
-    let (text_bottom, viewport) = end_of_text(&started, cx);
-    assert!(
-        (viewport - 80.0 - text_bottom).abs() < 1.0,
-        "{text_bottom} of {viewport}"
-    );
-}
-
-#[gpui_kit::test]
-fn the_room_after_a_text_is_not_one_of_its_blocks(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    let text = chapter(30);
-    let blocks = blocks::block_offsets(&text);
-    started
-        .view
-        .update(cx, |view, cx| view.set_chapter(&text, blocks.clone(), cx));
-    settle(&started, cx);
-
-    assert_eq!(
-        started.view.read_with(cx, ChapterView::item_count),
-        blocks.len()
-    );
-    assert_eq!(
-        started.view.read_with(cx, ChapterView::all_items),
-        blocks.len() + 1
-    );
-}
-
-#[gpui_kit::test]
-fn a_scrolled_text_shown_by_its_room_alone_is_at_its_end(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    let text = chapter(30);
-    started.view.update(cx, |view, cx| {
-        view.set_end_room(1000.0, cx);
-        view.set_chapter(&text, blocks::block_offsets(&text), cx);
-        view.reveal_end(cx);
-    });
-    settle(&started, cx);
-
-    assert_eq!(top(&started, cx), u32::try_from(text.len()).unwrap());
-}
-
-#[gpui_kit::test]
-fn a_paged_text_has_no_room_after_it(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    let text = chapter(30);
-    started.view.update(cx, |view, cx| {
-        view.set_end_room(120.0, cx);
-        view.set_chapter(&text, blocks::block_offsets(&text), cx);
-    });
-    settle(&started, cx);
-    started.view.update(cx, |view, cx| view.set_paged(true, cx));
-    settle(&started, cx);
-
-    let items = started.view.read_with(cx, ChapterView::item_count);
-    assert_eq!(started.view.read_with(cx, ChapterView::all_items), items);
-
-    started
-        .view
-        .update(cx, |view, cx| view.set_paged(false, cx));
-    settle(&started, cx);
-    assert_eq!(
-        started.view.read_with(cx, ChapterView::all_items),
-        items + 1
-    );
-}
-
-#[gpui_kit::test]
-fn an_empty_text_has_no_room_after_it(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    started.view.update(cx, |view, cx| {
-        view.set_end_room(120.0, cx);
-        view.set_text("", cx);
-    });
-    settle(&started, cx);
-
-    assert_eq!(started.view.read_with(cx, ChapterView::all_items), 0);
-}
-
 #[gpui_kit::test]
 fn a_chapter_that_fits_the_window_is_at_its_start_and_its_end(cx: &mut TestAppContext) {
     let started = start(cx, 800.0, 600.0);
@@ -960,7 +840,7 @@ fn turns(events: &Arc<Mutex<Vec<ChapterViewEvent>>>) -> Vec<Direction> {
         .iter()
         .filter_map(|event| match event {
             ChapterViewEvent::Turn(direction) => Some(*direction),
-            ChapterViewEvent::Moved | ChapterViewEvent::Chapter(_) => None,
+            ChapterViewEvent::Moved => None,
         })
         .collect()
 }
@@ -986,18 +866,6 @@ fn the_wheel_scrolls_the_preview_without_turning_a_page(cx: &mut TestAppContext)
     assert_eq!(turns(&seen), Vec::<Direction>::new());
 }
 
-fn chapters(events: &Arc<Mutex<Vec<ChapterViewEvent>>>) -> Vec<Direction> {
-    events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter_map(|event| match event {
-            ChapterViewEvent::Chapter(direction) => Some(*direction),
-            ChapterViewEvent::Moved | ChapterViewEvent::Turn(_) => None,
-        })
-        .collect()
-}
-
 /// Scrolls the text by `x` and `y` pixels in one event.
 fn swipe(started: &Started, x: f32, y: f32, cx: &mut TestAppContext) {
     cx.update_window(started.window, |_, window, cx| {
@@ -1012,26 +880,8 @@ fn swipe(started: &Started, x: f32, y: f32, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_sideways_swipe_over_a_scrolling_text_asks_for_the_next_chapter(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    started.view.update(cx, |view, cx| {
-        view.set_text(&long_chapter(12), cx);
-    });
-    settle(&started, cx);
-    let seen = events(&started, cx);
-
-    swipe(&started, -120.0, 0.0, cx);
-
-    assert_eq!(chapters(&seen), vec![Direction::Forward]);
-    assert_eq!(turns(&seen), Vec::<Direction>::new());
-}
-
-#[gpui_kit::test]
-fn a_sideways_swipe_over_what_covers_the_text_asks_for_no_chapter(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    started.view.update(cx, |view, cx| {
-        view.set_text(&long_chapter(12), cx);
-    });
+fn a_swipe_over_what_covers_the_text_turns_no_page(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
     started.host.update(cx, |host, cx| {
         host.covered = true;
         cx.notify();
@@ -1049,33 +899,17 @@ fn a_sideways_swipe_over_what_covers_the_text_asks_for_no_chapter(cx: &mut TestA
     .unwrap();
     settle(&started, cx);
 
-    assert_eq!(chapters(&seen), Vec::<Direction>::new());
+    assert_eq!(turns(&seen), Vec::<Direction>::new());
 }
 
 #[gpui_kit::test]
-fn scrolling_down_a_text_asks_for_no_chapter(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    started.view.update(cx, |view, cx| {
-        view.set_text(&long_chapter(12), cx);
-    });
-    settle(&started, cx);
-    let seen = events(&started, cx);
-
-    swipe(&started, -20.0, -160.0, cx);
-
-    assert_eq!(chapters(&seen), Vec::<Direction>::new());
-    assert!(top(&started, cx) > 0);
-}
-
-#[gpui_kit::test]
-fn a_sideways_swipe_over_a_paged_text_turns_a_page_not_a_chapter(cx: &mut TestAppContext) {
+fn a_sideways_swipe_turns_a_page(cx: &mut TestAppContext) {
     let started = paged_with(cx, &long_chapter(12));
     let seen = events(&started, cx);
 
     swipe(&started, 120.0, 0.0, cx);
 
     assert_eq!(turns(&seen), vec![Direction::Back]);
-    assert_eq!(chapters(&seen), Vec::<Direction>::new());
 }
 
 #[gpui_kit::test]
@@ -1124,7 +958,7 @@ fn a_turn_is_drawn_in_two_steps_when_motion_is_allowed(cx: &mut TestAppContext) 
         cx.set_reduce_motion(false);
         Appearance::global(cx).update(cx, |appearance, cx| {
             appearance.update(
-                |settings| settings.reading.flow = ReadingFlow::AnimatedPages,
+                |settings| settings.reading.page_turn = crate::entities::catalogue::PageTurn::Slide,
                 cx,
             );
         });
@@ -1430,30 +1264,6 @@ fn a_paged_text_with_figures_is_divided_into_pages(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn changing_reading_flow_without_turning_a_page_keeps_the_source_position(cx: &mut TestAppContext) {
-    let started = start(cx, 800.0, 400.0);
-    let paragraph =
-        "Ёжик наблюдал за утренней росой, а рядом, за высоким забором, шумели ветки. ".repeat(100);
-    let at = paragraph.char_indices().nth(3500).unwrap().0;
-    let offset = u32::try_from(at).unwrap();
-    started.view.update(cx, |view, cx| {
-        view.set_chapter(&paragraph, vec![0], cx);
-        view.reveal(offset, cx);
-    });
-    settle(&started, cx);
-    let before = top(&started, cx);
-    assert!(before.abs_diff(offset) <= 1);
-    started.view.update(cx, |view, cx| view.set_paged(true, cx));
-    settle(&started, cx);
-    assert!(page_number(&started, cx).0 > 1);
-    started
-        .view
-        .update(cx, |view, cx| view.set_paged(false, cx));
-    settle(&started, cx);
-    assert!(top(&started, cx).abs_diff(before) <= 1);
-}
-
-#[gpui_kit::test]
 fn a_large_mixed_script_chapter_reaches_its_final_passage(cx: &mut TestAppContext) {
     let started = start(cx, 320.0, 640.0);
     let text = format!(
@@ -1626,4 +1436,165 @@ fn a_picture_without_words_opens_but_is_not_announced(cx: &mut TestAppContext) {
             .read_with(cx, |view, _| view.placeholder_sizes()),
         vec![(400, 200)]
     );
+}
+
+/// The rows the Kit drew that the page shown cuts through, at its top or at
+/// its bottom, found by asking the hit testing of the Kit across the column.
+fn rows_cut_by_the_page(started: &Started, cx: &mut TestAppContext) -> Vec<(f32, f32)> {
+    started.view.read_with(cx, |view, cx| {
+        let paging = view.paging.as_ref().unwrap();
+        let page = paging.pages[paging.page];
+        let state = view.state.read(cx);
+        let bounds = state.bounds();
+        let top = bounds.top().as_f32();
+        let bottom = top + page.extent;
+        let mut cut = Vec::new();
+        for step in 0..32_u8 {
+            let x = bounds.left().as_f32()
+                + bounds.size.width.as_f32() * (f32::from(step) + 0.5) / 32.0;
+            for y in [top + 0.5, bottom - 0.5] {
+                let Some(hit) = state.source_offset_for_point(point(px(x), px(y))) else {
+                    continue;
+                };
+                let Some(row) = state.bounds_for_source_offset(hit.offset(), hit.affinity()) else {
+                    continue;
+                };
+                let (row_top, row_bottom) = (row.top().as_f32(), row.bottom().as_f32());
+                let holds = row_top <= y && row_bottom > y;
+                if holds && (row_top < top - 0.5 || row_bottom > bottom + 0.5) {
+                    cut.push((row_top, row_bottom));
+                }
+            }
+        }
+        cut
+    })
+}
+
+/// A chapter of a line of words, a list of `items` items and a table.
+fn listed_chapter(items: usize) -> String {
+    let mut text = String::from("Words before the list.\n\n");
+    for n in 1..=items {
+        writeln!(text, "- Item {n} of a list, long enough to be read").unwrap();
+    }
+    text.push_str("\n| Variety | Crates |\n|---|---|\n| Russet | 12 |\n| Cox | 9 |\n\nThe end.\n");
+    text
+}
+
+/// Turns the pages of the text shown, from the first, and calls `each` on
+/// every page.
+fn every_page(
+    started: &Started,
+    cx: &mut TestAppContext,
+    mut each: impl FnMut(usize, &mut TestAppContext),
+) {
+    started.view.update(cx, ChapterView::reveal_start);
+    settle(started, cx);
+    let mut seen = 0;
+    loop {
+        each(seen, cx);
+        seen += 1;
+        if started.view.read_with(cx, ChapterView::at_end) {
+            break;
+        }
+        assert!(seen < 40, "the pages never end");
+        started
+            .view
+            .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
+        settle(started, cx);
+    }
+}
+
+#[gpui_kit::test]
+fn no_page_cuts_through_a_row_of_a_list(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &listed_chapter(40));
+    every_page(&started, cx, |page, cx| {
+        let settled = started.view.read_with(cx, |view, _| {
+            let paging = view.paging.as_ref().unwrap();
+            paging.pages[paging.page].settled
+        });
+        assert!(settled, "page {page}");
+        assert_eq!(rows_cut_by_the_page(&started, cx), [], "page {page}");
+    });
+}
+
+#[gpui_kit::test]
+fn a_list_after_words_fills_the_rest_of_their_page(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &listed_chapter(40));
+    started.view.read_with(cx, |view, _| {
+        let paging = view.paging.as_ref().unwrap();
+        let first = paging.pages[0];
+        assert!(
+            first.extent > paging.heights[0] + 100.0,
+            "{first:?} of {:?}",
+            paging.heights
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_picture_among_words_is_never_divided_between_pages(cx: &mut TestAppContext) {
+    let started = start_paged(cx, 800.0, 400.0);
+    // One paragraph taller than a page: lines of words, the picture among
+    // them, and more lines.
+    let mut text = String::from("First words.\n\n");
+    for n in 1..=6 {
+        write!(
+            text,
+            "Sentence {n} of the paragraph that holds the map goes on. "
+        )
+        .unwrap();
+    }
+    text.push_str("Then ![A map](map.avif) and words after the map");
+    for n in 1..=6 {
+        write!(text, ", clause {n} after it").unwrap();
+    }
+    text.push_str(".\n\nThe end.\n");
+    let picture = text.find("![A map]").unwrap();
+    started.view.update(cx, |view, cx| {
+        view.set_pictures(
+            picture_resolver(|| Some(PictureState::Pending((600, 300)))),
+            cx,
+        );
+        view.set_chapter(&text, blocks::block_offsets(&text), cx);
+    });
+    settle(&started, cx);
+    let mut shown = 0;
+    every_page(&started, cx, |page, cx| {
+        assert_eq!(rows_cut_by_the_page(&started, cx), [], "page {page}");
+        let placed = started.view.read_with(cx, |view, cx| {
+            let paging = view.paging.as_ref().unwrap();
+            let extent = paging.pages[paging.page].extent;
+            let state = view.state.read(cx);
+            let top = state.bounds().top().as_f32();
+            let image = state.bounds_for_source_offset(picture, CaretAffinity::Downstream)?;
+            let (image_top, image_bottom) = (image.top().as_f32(), image.bottom().as_f32());
+            let visible = image_bottom > top && image_top < top + extent;
+            visible.then_some((image_top - top, image_bottom - top, extent))
+        });
+        if let Some((image_top, image_bottom, extent)) = placed {
+            assert!(
+                image_top >= -0.5 && image_bottom <= extent + 0.5,
+                "page {page}: {placed:?}"
+            );
+            assert!(image_bottom - image_top >= 299.0, "page {page}: {placed:?}");
+            shown += 1;
+        }
+    });
+    assert_eq!(shown, 1);
+}
+
+#[gpui_kit::test]
+fn a_text_whose_blocks_the_kit_counts_otherwise_is_still_divided_into_pages(
+    cx: &mut TestAppContext,
+) {
+    // One block given for a text of many: every item counts as a paragraph.
+    let text = long_chapter(12);
+    let started = start_paged(cx, 800.0, 400.0);
+    started
+        .view
+        .update(cx, |view, cx| view.set_chapter(&text, vec![0], cx));
+    settle(&started, cx);
+    let (page, count) = page_number(&started, cx);
+    assert_eq!(page, 1);
+    assert!(count > 3, "{count}");
 }

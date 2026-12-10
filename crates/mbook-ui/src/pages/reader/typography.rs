@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::entities::catalogue::{LINE_HEIGHT, READING_FACES, ReadingFlow, Settings, TEXT_SIZE};
+use crate::entities::catalogue::{LINE_HEIGHT, PageTurn, READING_FACES, Settings, TEXT_SIZE};
 use crate::features::appearance::Appearance;
 use crate::shared::i18n::count_text;
 use crate::shared::theme::PageTone;
@@ -490,35 +490,18 @@ fn reading_behavior(settings: &Settings) -> impl IntoElement {
             |cx| change(cx, |s| s.reading.heavier = !s.reading.heavier),
         ))
         .child(choice(
-            "reading-paged".to_owned(),
-            &t!("reader.paged"),
-            settings.reading.flow.is_paged(),
+            "reading-page-motion".to_owned(),
+            &t!("reader.animate_pages"),
+            settings.reading.page_turn == PageTurn::Slide,
             |cx| {
                 change(cx, |s| {
-                    s.reading.flow = if s.reading.flow.is_paged() {
-                        ReadingFlow::Scroll
-                    } else {
-                        ReadingFlow::Pages
+                    s.reading.page_turn = match s.reading.page_turn {
+                        PageTurn::AtOnce => PageTurn::Slide,
+                        PageTurn::Slide => PageTurn::AtOnce,
                     };
                 });
             },
         ))
-        .children(settings.reading.flow.is_paged().then(|| {
-            choice(
-                "reading-page-motion".to_owned(),
-                &t!("reader.animate_pages"),
-                settings.reading.flow == ReadingFlow::AnimatedPages,
-                |cx| {
-                    change(cx, |s| {
-                        s.reading.flow = if s.reading.flow == ReadingFlow::AnimatedPages {
-                            ReadingFlow::Pages
-                        } else {
-                            ReadingFlow::AnimatedPages
-                        };
-                    });
-                },
-            )
-        }))
         .child(choice(
             "reading-reduced-motion".to_owned(),
             &t!("reader.reduce_motion"),

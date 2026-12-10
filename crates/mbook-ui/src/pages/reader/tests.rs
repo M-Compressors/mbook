@@ -60,35 +60,19 @@ fn start_with(
     chapters: &[(&str, String)],
     stored: Option<ReadingState>,
 ) -> TestResult<Started> {
-    start_with_mode(cx, width, chapters, stored, true)
+    start_marked(cx, width, chapters, stored, &[])
 }
 
-fn start_with_mode(
-    cx: &mut TestAppContext,
-    width: f32,
-    chapters: &[(&str, String)],
-    stored: Option<ReadingState>,
-    paged: bool,
-) -> TestResult<Started> {
-    start_marked(cx, width, chapters, stored, paged, &[])
-}
-
-/// Like [`start_with_mode`], over a book with `landmarks` (kind, title and
+/// Like [`start_with`], over a book with `landmarks` (kind, title and
 /// destination).
 fn start_marked(
     cx: &mut TestAppContext,
     width: f32,
     chapters: &[(&str, String)],
     stored: Option<ReadingState>,
-    paged: bool,
     landmarks: &[(&str, &str, &str)],
 ) -> TestResult<Started> {
     let fixture = Fixture::new();
-    if paged {
-        let mut settings = crate::entities::catalogue::Settings::default();
-        settings.reading.flow = crate::entities::catalogue::ReadingFlow::Pages;
-        fixture.catalogue.put_settings(&settings)?;
-    }
     let key = fixture.add_book("Dune");
     let chapters: Vec<(&str, &str)> = chapters
         .iter()
@@ -479,7 +463,7 @@ fn the_end_of_the_last_chapter_finishes_the_book(cx: &mut TestAppContext) {
 // Moving
 
 #[gpui_kit::test]
-fn space_moves_a_screen_forward_and_shift_space_back(cx: &mut TestAppContext) {
+fn space_turns_a_page_forward_and_shift_space_back(cx: &mut TestAppContext) {
     let started = start(cx, 800.0).unwrap();
     settle(&started, cx);
     started
@@ -495,7 +479,7 @@ fn space_moves_a_screen_forward_and_shift_space_back(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_keys_of_a_page_move_by_a_screen(cx: &mut TestAppContext) {
+fn the_paging_keys_turn_a_page(cx: &mut TestAppContext) {
     let started = start(cx, 800.0).unwrap();
     settle(&started, cx);
     started
@@ -665,50 +649,6 @@ fn bottom_of(started: &Started, id: &str, cx: &mut TestAppContext) -> (f32, f32)
 }
 
 #[gpui_kit::test]
-fn the_footer_of_a_scrolling_text_stays_when_the_header_hides(cx: &mut TestAppContext) {
-    let started = start_with_mode(cx, 390.0, &two_chapters(), None, false).unwrap();
-    settle(&started, cx);
-
-    hide_the_controls(&started, cx);
-
-    assert!(!has(&started, "back", cx), "the header hides");
-    assert!(has(&started, "reader-footer-strip", cx));
-    assert!(has(&started, "next-page", cx));
-    let (text, window) = bottom_of(&started, "chapter-text", cx);
-    assert!((text - window).abs() < 0.5, "{text} of {window}");
-}
-
-#[gpui_kit::test]
-fn the_footer_of_a_scrolling_text_lies_over_the_text(cx: &mut TestAppContext) {
-    let started = start_with_mode(cx, 390.0, &two_chapters(), None, false).unwrap();
-    settle(&started, cx);
-
-    let (text, window) = bottom_of(&started, "chapter-text", cx);
-    let (footer, _) = bottom_of(&started, "reader-footer-strip", cx);
-
-    assert!((text - window).abs() < 0.5, "{text} of {window}");
-    assert!((footer - window).abs() < 0.5, "{footer} of {window}");
-}
-
-#[gpui_kit::test]
-fn the_end_of_a_scrolling_text_stops_above_its_footer(cx: &mut TestAppContext) {
-    let chapters = [("ch01.md", long_chapter("One", 80))];
-    let started = start_with_mode(cx, 390.0, &chapters, None, false).unwrap();
-    settle(&started, cx);
-    press(&started, "end", cx);
-
-    let footer = testing::frame(cx, started.window, |window, _| {
-        window.find("reader-footer-strip").bounds().top().as_f32()
-    });
-    let end = started
-        .page
-        .read_with(cx, |page, cx| page.view.read(cx).end_of_text(cx))
-        .unwrap();
-    assert!(end <= footer + 0.5, "{end} below {footer}");
-    assert!(end >= footer - 1.0, "{end} far above {footer}");
-}
-
-#[gpui_kit::test]
 fn a_paged_text_keeps_the_room_of_its_footer_while_the_controls_are_hidden(
     cx: &mut TestAppContext,
 ) {
@@ -723,32 +663,7 @@ fn a_paged_text_keeps_the_room_of_its_footer_while_the_controls_are_hidden(
 }
 
 #[gpui_kit::test]
-fn a_sideways_swipe_over_a_scrolling_text_opens_the_next_and_the_previous_chapter(
-    cx: &mut TestAppContext,
-) {
-    let started = start_with_mode(cx, 390.0, &two_chapters(), None, false).unwrap();
-    settle(&started, cx);
-    let swipe = |x: f32, cx: &mut TestAppContext| {
-        cx.update_window(started.window, |_, window, cx| {
-            window.scroll(
-                "chapter-text",
-                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(x), gpui_kit::px(0.0))),
-                cx,
-            );
-        })
-        .unwrap();
-        settle(&started, cx);
-    };
-
-    swipe(-120.0, cx);
-    assert_eq!(chapter_of(&started, cx), 1);
-    cx.executor().advance_clock(Duration::from_secs(1));
-    swipe(120.0, cx);
-    assert_eq!(chapter_of(&started, cx), 0);
-}
-
-#[gpui_kit::test]
-fn a_tap_on_the_edges_moves_a_screen_and_a_tap_in_the_middle_shows_the_controls(
+fn a_tap_on_the_edges_turns_a_page_and_a_tap_in_the_middle_shows_the_controls(
     cx: &mut TestAppContext,
 ) {
     let started = start(cx, 390.0).unwrap();
@@ -768,48 +683,6 @@ fn a_tap_on_the_edges_moves_a_screen_and_a_tap_in_the_middle_shows_the_controls(
     settle(&started, cx);
     assert!(!has(&started, "back", cx));
     tap(&started, 195.0, cx);
-    assert!(has(&started, "back", cx));
-}
-
-#[test]
-fn scrolling_back_or_reaching_the_end_brings_the_controls_back() {
-    let at = |chapter, offset| super::Spot { chapter, offset };
-    assert!(super::reveals(at(0, 900), at(0, 400), false), "back");
-    assert!(super::reveals(at(0, 400), at(0, 900), true), "the end");
-    assert!(!super::reveals(at(0, 400), at(0, 900), false), "on");
-    assert!(!super::reveals(at(0, 400), at(0, 400), false), "still");
-    assert!(
-        !super::reveals(at(1, 900), at(0, 100), false),
-        "another chapter is not scrolling back"
-    );
-}
-
-#[gpui_kit::test]
-fn scrolling_a_text_back_shows_the_hidden_controls(cx: &mut TestAppContext) {
-    let started = start_with_mode(cx, 390.0, &two_chapters(), None, false).unwrap();
-    settle(&started, cx);
-    started
-        .page
-        .update(cx, |page, cx| page.load_chapter(1, Arrival::Start, cx));
-    settle(&started, cx);
-    let down = |y: f32, cx: &mut TestAppContext| {
-        cx.update_window(started.window, |_, window, cx| {
-            window.scroll(
-                "chapter-text",
-                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(y))),
-                cx,
-            );
-        })
-        .unwrap();
-        settle(&started, cx);
-    };
-    down(-400.0, cx);
-    assert!(top(&started, cx) > 0);
-    hide_the_controls(&started, cx);
-    assert!(!has(&started, "back", cx));
-
-    down(200.0, cx);
-
     assert!(has(&started, "back", cx));
 }
 
@@ -1022,7 +895,7 @@ fn second_heading() -> u32 {
 
 #[gpui_kit::test]
 fn a_book_never_read_opens_where_its_text_begins(cx: &mut TestAppContext) {
-    let started = start_marked(cx, 800.0, &two_chapters(), None, true, &LANDMARKS).unwrap();
+    let started = start_marked(cx, 800.0, &two_chapters(), None, &LANDMARKS).unwrap();
     settle(&started, cx);
     assert_eq!(chapter_of(&started, cx), 1);
     let first = top(&started, cx);
@@ -1039,7 +912,7 @@ fn a_book_already_read_opens_where_it_was_left_and_not_at_its_start(cx: &mut Tes
         }),
         ..ReadingState::default()
     };
-    let started = start_marked(cx, 800.0, &two_chapters(), Some(state), true, &LANDMARKS).unwrap();
+    let started = start_marked(cx, 800.0, &two_chapters(), Some(state), &LANDMARKS).unwrap();
     settle(&started, cx);
     assert_eq!(chapter_of(&started, cx), 0);
     assert_eq!(top(&started, cx), 0);
@@ -1047,7 +920,7 @@ fn a_book_already_read_opens_where_it_was_left_and_not_at_its_start(cx: &mut Tes
 
 #[gpui_kit::test]
 fn the_contents_list_the_landmarks_above_the_entries(cx: &mut TestAppContext) {
-    let started = start_marked(cx, 1280.0, &two_chapters(), None, true, &LANDMARKS).unwrap();
+    let started = start_marked(cx, 1280.0, &two_chapters(), None, &LANDMARKS).unwrap();
     settle(&started, cx);
     click(&started, "contents", cx);
     testing::frame(cx, started.window, |window, _| {
@@ -1064,7 +937,7 @@ fn the_contents_list_the_landmarks_above_the_entries(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn choosing_a_landmark_goes_there_and_closes_the_panel(cx: &mut TestAppContext) {
     for width in [390.0, 1280.0] {
-        let started = start_marked(cx, width, &two_chapters(), None, true, &LANDMARKS).unwrap();
+        let started = start_marked(cx, width, &two_chapters(), None, &LANDMARKS).unwrap();
         settle(&started, cx);
         assert_eq!(chapter_of(&started, cx), 1, "{width}");
         click(&started, "contents", cx);
@@ -1084,7 +957,7 @@ fn choosing_a_landmark_goes_there_and_closes_the_panel(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn a_landmark_is_not_followed_before_the_book_is_open_or_past_the_last(cx: &mut TestAppContext) {
-    let started = start_marked(cx, 800.0, &two_chapters(), None, true, &LANDMARKS).unwrap();
+    let started = start_marked(cx, 800.0, &two_chapters(), None, &LANDMARKS).unwrap();
     started
         .page
         .update_in_window(cx, started.window, |page, window, cx| {
@@ -1121,15 +994,7 @@ fn a_book_without_landmarks_shows_its_contents_alone(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_book_with_landmarks_and_no_contents_says_it_has_no_contents(cx: &mut TestAppContext) {
     let chapters = [("a.md", "Words without a heading.\n".to_owned())];
-    let started = start_marked(
-        cx,
-        1280.0,
-        &chapters,
-        None,
-        true,
-        &[("glossary", "", "a.md")],
-    )
-    .unwrap();
+    let started = start_marked(cx, 1280.0, &chapters, None, &[("glossary", "", "a.md")]).unwrap();
     settle(&started, cx);
     click(&started, "contents", cx);
     testing::frame(cx, started.window, |window, _| {
@@ -2152,12 +2017,12 @@ fn the_compact_reader_title_has_room_between_the_controls(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn a_new_reader_uses_scrolling_and_keeps_the_initial_size_when_resized(cx: &mut TestAppContext) {
+fn a_new_reader_shows_pages_and_keeps_the_initial_size_when_resized(cx: &mut TestAppContext) {
     for (width, expected) in [(390.0, 20.0), (1280.0, 22.0)] {
-        let started = start_with_mode(cx, width, &two_chapters(), None, false).unwrap();
+        let started = start_with(cx, width, &two_chapters(), None).unwrap();
         settle(&started, cx);
         assert!(
-            !started
+            started
                 .page
                 .read_with(cx, |page, cx| page.view.read(cx).is_paged())
         );
@@ -2171,12 +2036,12 @@ fn a_new_reader_uses_scrolling_and_keeps_the_initial_size_when_resized(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn scrolling_keeps_the_passage_across_reflow_and_reset(cx: &mut TestAppContext) {
+fn the_passage_is_kept_across_reflow_and_reset(cx: &mut TestAppContext) {
     let text =
         "Тихое утро у реки. Анна открыла ворота и увидела ёжика. API и за́мок.\n\n".repeat(850);
     let target = u32::try_from(text.find("\n\n").unwrap() + 2).unwrap() * 420;
     let chapters = [("one.md", text)];
-    let started = start_with_mode(cx, 1280.0, &chapters, None, false).unwrap();
+    let started = start_with(cx, 1280.0, &chapters, None).unwrap();
     settle(&started, cx);
     started.page.update(cx, |page, cx| {
         page.goto(
@@ -2241,7 +2106,7 @@ fn search_closes_back_at_the_passage_it_started_from(cx: &mut TestAppContext) {
             "# Продолжение\n\nАнна увидела **ёжика**.\n".to_owned(),
         ),
     ];
-    let started = start_with_mode(cx, 390.0, &chapters, None, false).unwrap();
+    let started = start_with(cx, 390.0, &chapters, None).unwrap();
     settle(&started, cx);
     click(&started, "find-book", cx);
     enter_book_query(&started, "ЁЖИКА", cx);
@@ -2256,7 +2121,7 @@ fn the_text_of_a_footnote_is_shown_with_its_number(cx: &mut TestAppContext) {
     let text =
         "# Заметки\n\nАнна сверилась с журналом.[^журнал]\n\n[^журнал]: Запись за вторник.\n";
     let chapters = [("one.md", text.to_owned())];
-    let started = start_with_mode(cx, 800.0, &chapters, None, false).unwrap();
+    let started = start_with(cx, 800.0, &chapters, None).unwrap();
     settle(&started, cx);
     let shown = shown_text(&started, cx);
     assert!(shown.contains("журналом.1"), "{shown}");
@@ -2291,23 +2156,9 @@ fn click_note(started: &Started, reference: u32, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_footnote_leads_to_its_definition_and_back(cx: &mut TestAppContext) {
-    let (text, reference, footnote) = noted_chapter();
-    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
-    settle(&started, cx);
-    let origin = top(&started, cx);
-    click_note(&started, reference, cx);
-    // The list of footnotes ends the chapter: the text scrolls to its end.
-    assert!(at_end(&started, cx));
-    assert!(top(&started, cx) > footnote / 2);
-    click(&started, "reader-return", cx);
-    assert_eq!(top(&started, cx), origin);
-}
-
-#[gpui_kit::test]
 fn a_footnote_of_a_paged_chapter_leads_to_the_page_of_the_list_and_back(cx: &mut TestAppContext) {
     let (text, reference, _) = noted_chapter();
-    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, true).unwrap();
+    let started = start_with(cx, 800.0, &[("one.md", text)], None).unwrap();
     settle(&started, cx);
     let origin = top(&started, cx);
     click_note(&started, reference, cx);
@@ -2323,7 +2174,7 @@ fn a_footnote_of_a_paged_chapter_leads_to_the_page_of_the_list_and_back(cx: &mut
 #[gpui_kit::test]
 fn a_press_beside_a_footnote_reference_does_not_follow_it(cx: &mut TestAppContext) {
     let (text, reference, _) = noted_chapter();
-    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
+    let started = start_with(cx, 800.0, &[("one.md", text)], None).unwrap();
     settle(&started, cx);
     let origin = top(&started, cx);
     let at = started
@@ -2344,7 +2195,7 @@ fn a_press_beside_a_footnote_reference_does_not_follow_it(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_footnote_reference_is_followed_only_by_a_left_press_let_go_on_it(cx: &mut TestAppContext) {
     let (text, reference, _) = noted_chapter();
-    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
+    let started = start_with(cx, 800.0, &[("one.md", text)], None).unwrap();
     settle(&started, cx);
     let origin = top(&started, cx);
     let at = started
@@ -2371,7 +2222,7 @@ fn a_footnote_reference_is_followed_only_by_a_left_press_let_go_on_it(cx: &mut T
 #[gpui_kit::test]
 fn a_link_of_the_kit_to_a_footnote_is_followed_by_the_reader(cx: &mut TestAppContext) {
     let (text, reference, footnote) = noted_chapter();
-    let started = start_with_mode(cx, 800.0, &[("one.md", text)], None, false).unwrap();
+    let started = start_with(cx, 800.0, &[("one.md", text)], None).unwrap();
     settle(&started, cx);
     let follow = |destination: &'static str, cx: &mut TestAppContext| {
         let follow = started
@@ -2396,8 +2247,8 @@ fn a_link_of_the_kit_to_a_footnote_is_followed_by_the_reader(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn scrolling_with_the_wheel_updates_the_saved_place(cx: &mut TestAppContext) {
-    let started = start_with_mode(cx, 800.0, &two_chapters(), None, false).unwrap();
+fn turning_with_the_wheel_updates_the_saved_place(cx: &mut TestAppContext) {
+    let started = start_with(cx, 800.0, &two_chapters(), None).unwrap();
     settle(&started, cx);
     started
         .page
@@ -2430,7 +2281,7 @@ fn scrolling_with_the_wheel_updates_the_saved_place(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_appearance_controls_apply_and_reset_the_saved_preferences(cx: &mut TestAppContext) {
-    let started = start_with_mode(cx, 1280.0, &two_chapters(), None, false).unwrap();
+    let started = start_with(cx, 1280.0, &two_chapters(), None).unwrap();
     testing::frame(cx, started.window, |window, _| {
         window.resize(gpui_kit::size(gpui_kit::px(1280.0), gpui_kit::px(1100.0)));
     });
@@ -2448,7 +2299,6 @@ fn the_appearance_controls_apply_and_reset_the_saved_preferences(cx: &mut TestAp
         "paragraph-tighter",
         "paragraph-looser",
         "reading-heavy",
-        "reading-paged",
         "reading-page-motion",
         "reading-reduced-motion",
     ] {
@@ -2472,8 +2322,8 @@ fn the_appearance_controls_apply_and_reset_the_saved_preferences(cx: &mut TestAp
     assert!(changed.reading.heavier);
     assert!(changed.reading.hide_progress);
     assert_eq!(
-        changed.reading.flow,
-        crate::entities::catalogue::ReadingFlow::AnimatedPages
+        changed.reading.page_turn,
+        crate::entities::catalogue::PageTurn::Slide
     );
     assert_eq!(changed.typeface, "System");
     scroll(500.0, cx);

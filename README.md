@@ -129,8 +129,10 @@ format filters from the book menu, and share a book's file through the
 system share sheet.
 
 **Reader.**
-- A scrolling reader with optional pagination, which opens a new book where
-  its text begins and lists its landmarks beside the contents.
+- A reader that shows a page at a time and turns it alike by a tap, a swipe,
+  the wheel or a key, with no line, picture or formula cut between pages;
+  it opens a new book where its text begins and lists its landmarks beside
+  the contents.
 - Pictures fitted to the page, and a full-window picture viewer with zoom.
 - Whole-book search, local appearance settings and bundled offline fonts.
 

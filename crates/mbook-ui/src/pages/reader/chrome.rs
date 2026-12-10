@@ -16,14 +16,14 @@ use gpui_kit::{
     Anchor, AnyElement, ClickEvent, Context, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla,
     InteractiveElement as _, IntoElement, KeyContext, MouseButton, MouseMoveEvent,
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, canvas, div, linear_color_stop, linear_gradient, px, relative,
+    TestSupportExt as _, Window, canvas, div, px, relative,
 };
 use rust_i18n::t;
 
 use super::controls::{chapter_title, status_text};
 use super::keys::{
-    CONTEXT, ChapterEnd, ChapterStart, HIDDEN, NextChapter, PreviousChapter, SCRUBBER, ScreenBack,
-    ScreenForward, ShowControls, Zone, zone,
+    CONTEXT, ChapterEnd, ChapterStart, HIDDEN, NextChapter, PageBack, PageForward, PreviousChapter,
+    SCRUBBER, ShowControls, Zone, zone,
 };
 use super::pagination::Layout;
 use super::{Panel, Phase, ReaderEvent, ReaderPage};
@@ -44,9 +44,6 @@ const SEEK_STRIP: f32 = 24.0;
 const COMPACT_STATUS: f32 = 20.0;
 /// How long the reading controls take to fade.
 const FADE: Duration = Duration::from_millis(160);
-/// Where, from the top of the footer of a scrolling text, the text under it
-/// has faded into the paper.
-const FADE_TO_PAPER: f32 = 0.45;
 /// The width of the popover of a panel, in pixels.
 const POPOVER_WIDTH: f32 = 340.0;
 
@@ -89,11 +86,11 @@ impl Render for ReaderPage {
             .relative()
             .bg(page)
             .text_color(ink)
-            .on_action(cx.listener(|this, _: &ScreenForward, _, cx| {
-                this.screen(Direction::Forward, cx);
+            .on_action(cx.listener(|this, _: &PageForward, _, cx| {
+                this.turn(Direction::Forward, cx);
             }))
-            .on_action(cx.listener(|this, _: &ScreenBack, _, cx| {
-                this.screen(Direction::Back, cx);
+            .on_action(cx.listener(|this, _: &PageBack, _, cx| {
+                this.turn(Direction::Back, cx);
             }))
             .on_action(cx.listener(|this, _: &ChapterStart, _, cx| {
                 this.touch(cx);
@@ -147,10 +144,8 @@ impl Render for ReaderPage {
                     .child(Self::tap_area(&self.body_hitbox)),
             )
             .child({
-                let pinned = (!self.view.read(cx).is_paged()).then_some(page);
-                let content =
-                    ready.then(|| self.footer(class, muted, presence, pinned, window, cx));
-                self.footer_box(footer, bottom, page, content, cx)
+                let content = ready.then(|| self.footer(class, muted, presence, window, cx));
+                Self::footer_box(footer, bottom, content)
             })
             .children(self.viewer.as_ref().map(|viewer| viewer.entity.clone()))
     }
@@ -396,9 +391,6 @@ impl ReaderPage {
             heavier: settings.reading.heavier,
         });
         self.scrubber.sync(self.progress, window, cx);
-        // A scrolling text runs under the footer; its end stops above it.
-        let room = footer + insets.bottom.as_f32();
-        self.view.update(cx, |view, cx| view.set_end_room(room, cx));
     }
 
     /// Keeps the slider's hit area available while the track is transparent.
@@ -426,21 +418,14 @@ impl ReaderPage {
             )
     }
 
-    /// The current page number and the controls around it.
-    /// The strip of the footer below the text. A paged text keeps the room
-    /// for it, since its pages are cut to the height above it. A scrolling
-    /// text runs under it: the strip stays over the text, with its controls
-    /// shown whether the header is or not, and the text fades into the
-    /// paper behind them, so that both stay legible.
+    /// The strip of the footer below the text. The pages are cut to the
+    /// height above it, so it keeps its room while its controls are hidden.
     fn footer_box(
-        &self,
         footer: f32,
         bottom: gpui_kit::Pixels,
-        page: Hsla,
         content: Option<AnyElement>,
-        cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let strip = div()
+        div()
             .id("reader-footer-strip")
             .role(Role::Toolbar)
             .aria_label(t!("reader.reading_controls"))
@@ -449,50 +434,30 @@ impl ReaderPage {
             .w_full()
             .h(px(footer) + bottom)
             .pb(bottom)
-            .children(content);
-        if self.view.read(cx).is_paged() {
-            strip.into_any_element()
-        } else {
-            strip
-                .absolute()
-                .bottom_0()
-                .left_0()
-                .bg(linear_gradient(
-                    180.0,
-                    linear_color_stop(page.opacity(0.0), 0.0),
-                    linear_color_stop(page, FADE_TO_PAPER),
-                ))
-                .into_any_element()
-        }
+            .children(content)
+            .into_any_element()
     }
 
-    /// The controls below the text. `pinned` is `Some` for a scrolling text,
-    /// whose controls stay over it while the text runs under them; a paged
-    /// text gets `None`, and its controls fade with the header.
+    /// The page number, the status and the controls below the text. They
+    /// fade with the header.
     fn footer(
         &self,
         class: SizeClass,
         muted: Hsla,
         presence: PresenceSample,
-        pinned: Option<Hsla>,
         window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let Phase::Ready(reading) = &self.phase else {
             return div().into_any_element();
         };
-        let shown = pinned.is_some() || presence.should_render();
-        let fade = if pinned.is_some() {
-            1.0
-        } else {
-            presence.progress
-        };
+        let shown = presence.should_render();
+        let fade = presence.progress;
         let progress_visible = !Appearance::global(cx)
             .read(cx)
             .settings()
             .reading
             .hide_progress;
-        let paged = self.view.read(cx).is_paged();
         let (chapter, offset, progress) = self
             .scrubber
             .preview
@@ -518,7 +483,7 @@ impl ReaderPage {
                     .text_sm()
                     .text_color(muted)
             });
-        let (previous, next) = self.step_buttons(paged, cx);
+        let (previous, next) = self.step_buttons(cx);
         let compact = class == SizeClass::Compact;
         let status = || {
             status_line("reader-status", text.clone())
@@ -558,32 +523,20 @@ impl ReaderPage {
             .into_any_element()
     }
 
-    /// The buttons that move back and forward by a page or a screen.
-    fn step_buttons(&self, paged: bool, cx: &Context<'_, Self>) -> (Button, Button) {
+    /// The buttons that turn a page back and forward.
+    fn step_buttons(&self, cx: &Context<'_, Self>) -> (Button, Button) {
         let previous = icon_button(
             "previous-page",
             IconName::ChevronLeft,
-            if paged {
-                t!("reader.previous_page")
-            } else {
-                t!("reader.scroll_back")
-            },
+            t!("reader.previous_page"),
         )
         .rounded_full()
         .track_focus(&self.handles.previous)
-        .on_click(cx.listener(|this, _, _, cx| this.screen(Direction::Back, cx)));
-        let next = icon_button(
-            "next-page",
-            IconName::ChevronRight,
-            if paged {
-                t!("reader.next_page")
-            } else {
-                t!("reader.scroll_forward")
-            },
-        )
-        .rounded_full()
-        .track_focus(&self.handles.next)
-        .on_click(cx.listener(|this, _, _, cx| this.screen(Direction::Forward, cx)));
+        .on_click(cx.listener(|this, _, _, cx| this.turn(Direction::Back, cx)));
+        let next = icon_button("next-page", IconName::ChevronRight, t!("reader.next_page"))
+            .rounded_full()
+            .track_focus(&self.handles.next)
+            .on_click(cx.listener(|this, _, _, cx| this.turn(Direction::Forward, cx)));
         (previous, next)
     }
 
@@ -661,8 +614,9 @@ impl ReaderPage {
         }
     }
 
-    /// A tap: on the edges a screen, in the middle the controls. A click of a
-    /// mouse is left to the text, where it selects.
+    /// A tap: on the edges a page, in the middle the controls. A click of a
+    /// mouse is left to the text, where it selects; beside the text it turns
+    /// the page too (`ChapterView`).
     pub(super) fn on_tap(
         &mut self,
         event: &ClickEvent,
@@ -680,14 +634,10 @@ impl ReaderPage {
         if covered {
             return;
         }
-        if !self.view.read(cx).is_paged() {
-            self.touch(cx);
-            return;
-        }
         let width = window.viewport_size().width.as_f32();
         match zone(event.position().x.as_f32(), 0.0, width) {
-            Zone::Left => self.screen(Direction::Back, cx),
-            Zone::Right => self.screen(Direction::Forward, cx),
+            Zone::Left => self.turn(Direction::Back, cx),
+            Zone::Right => self.turn(Direction::Forward, cx),
             Zone::Middle => self.touch(cx),
         }
     }

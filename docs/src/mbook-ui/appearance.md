@@ -128,7 +128,8 @@ element is reported when it has an identifier and a role.
 | Return, Space | Activate; in the reader, Space turns a page |
 | Escape | Close a panel; leave the editor; go back |
 | The platform's Open, Save, Find, Settings | The same in the application |
-| Page Up, Page Down, Home, End | Move in a chapter |
+| Page Up, Page Down, arrows | In the reader, turn a page |
+| Home, End | In the reader, the first and the last page of the chapter |
 | The platform's bracket keys | Previous and next chapter |
 
 **Seeing**

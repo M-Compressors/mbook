@@ -143,14 +143,16 @@ Ruled out:
   hears is what GPUI and AccessKit pass on; a gap there is a gap here.
 - **A running conversion cannot be stopped**, only ignored. Neither can the
   encoding of a picture, which takes seconds for a large one.
-- **Large blocks.** A page boundary through an oversized code block, list or
-  table is limited by the geometry the Markdown view exposes.
+- **A page waits for its rows.** Where a list, a table, code or a paragraph
+  with a picture may end a page is known only once the Kit has painted it,
+  so such a page is shown a frame after it is turned to, and the page
+  numbers ahead of it are estimates until it is read. Rows are found at
+  sixteen places across the column; a narrow picture beside a shorter row
+  of a table can be missed.
 - **Two copies of a book** after import: the original and the one in the
   library.
 - **A stored place is approximate after an edit** of its chapter.
 - **A second minimum Rust version** in the workspace.
-- **The footnotes of a scrolling chapter end it without room** for the
-  controls of the reader, which the Kit would otherwise put before them.
 - **Two engines.** Android runs on gpui-pre, the desktop on GPUI Fast. The
   code is the same and the tests run on GPUI Fast only; a difference of the
   engines shows on a phone first.
@@ -179,9 +181,7 @@ Ruled out:
 | Export on Android | The converted file goes to the share sheet | `prompt_for_new_path`; the save picker of gpui-mobile | gpui-mobile answers `prompt_for_new_path` with no path, and its save picker returns a `content:` URI, which `std::fs` cannot write. |
 | Clipboard on Android | The `clipboard` feature of gpui-mobile, with its `GpuiClipboard` packed into the APK; the edit menu of GPUI Kit | gpui-mobile without the feature; a clipboard class of this repository; the floating text toolbar of Android (`ActionMode`) | Without the feature gpui-mobile keeps copied text in a string of the process, so **Copy** reached no other app. The class of gpui-mobile is the twenty lines a class of this repository would be. The toolbar of Android belongs to a `View` that owns the selection; GPUI draws the text itself, so it would need the bounds of the selection and every command passed through JNI, for the same four commands the menu of the Kit already offers on every platform. |
 | Share on Android | `MbookActivity.share` with `MbookFiles`, a read-only content provider of this repository, started on the thread of the activity without waiting | `robius-share`, as on the desktop; the share module of gpui-mobile; the FileProvider of AndroidX | `robius-share` showed no sheet on the phone it was tried on: it copied the file to `Download/Robius Share/`, left it there, and blocked the thread of the interface on a latch until the thread of the activity had run, which android-activity's handshakes can make wait for the interface. It also never clears a Java exception it causes. The share module of gpui-mobile shares text only, and the FileProvider of AndroidX needs Gradle. |
-| A sideways swipe over a scrolling text | Steps to the next or the previous chapter; one swipe steps once, and a movement mostly up or down never does | Nothing; a tap at the edge as for a page | A phone reader expects a swipe to turn; the chapter is the page of a scrolling text. GPUI reports a pan as scrolling, so the same code serves a trackpad. |
-| The footer of a scrolling text | Fixed over the text, which runs under it and fades into the paper behind the controls | Its room kept below the text; over the text only while the controls are shown; fully transparent | On a phone the kept room was a sixth of the screen with nothing in it, and a footer that hid left no way to the next chapter while scrolling. Fully transparent, its arrows and status were lost in the lines under them. The text view of the Kit cannot pad the end of its list, so the text is followed by an empty block as tall as the footer: scrolled to its end, the last line stops above the controls. A paged text keeps the room, since its pages are cut to the height above the footer. |
-| Bringing the hidden controls back while scrolling | Scrolling back, and the end of a chapter | Only a tap or the pointer | A reader who wants the controls scrolls back, as in other readers; at the end of a chapter the next one is what a reader wants. |
+| How the reader moves through a chapter | A page at a time only; every input turns one page, and turning past the last page opens the next chapter | Scrolling by default with pages as a setting, the choice until 2026-12-10; a sideways swipe over a scrolling text to change chapter | Decided by the format author on 2026-12-10. With two layouts the same gesture meant three things: a sideways swipe changed the chapter while scrolling and turned a page otherwise, a tap at the edge only showed the controls while scrolling, and the buttons moved by a screen or by a page. A slip of a diagonal swipe lost the reader's chapter. One layout also removes the room the scrolling text kept under its footer and the controls that came back when it was scrolled back. |
 | A tap or a swipe on something over the text | Belongs to what is on top: the reader checks the hitbox of its text at the point | The bounds of the text | A notification lies over the text; a tap on it turned the page and a swipe over it changed the chapter. |
 | Dismissing an announcement on a touch screen | A tap, or a sideways swipe over it | Its close button; hiding it after a time | The close button of the Kit shows on hover only, which a touch screen has not. A time limit would fail WCAG 2.2.1 for a message the user did not cause. |
 | Registering the formats on Windows | The application writes them to the registry of the current user at each start | Entries of the installer; nothing | The installer of cargo-bundle cannot hold file types, and writing the WiX source of the installer by hand is a second build to keep. The price is that uninstalling leaves the entries, which then point at a missing program. |
@@ -215,7 +215,9 @@ Ruled out:
 | Position of a new landmark | In the order of the book among the others | At the end of the list | RFC 0001 makes the stored order the order an application lists them in. |
 | Where CPU-bound work runs | The global pool of `rayon` with half the threads of the system and a stack of 16 MiB, through `compute::spawn`, whose future the background executor awaits; files, the catalogue and the network stay on the executor | Everything on the background executor of GPUI, the choice until 2026-11-24; a pool with every thread | Decided by the format author on 2026-11-24. The converter and `rav1e` compute on the pool of `rayon` anyway, so the work of the application joins them there instead of competing with them from the threads of the executor; half the threads stay for the executor, drawing and the system, so a long import does not slow the interface. The stack is larger than the 2 MiB of a thread of the standard library because parsing nested Markdown, laying out a diagram and encoding a picture recurse; it is reserved, not used. The price: the pool has no priorities, cancelling reaches work only before it starts, and an import has half the cores (the EPUB of the record below: 4.3 s on four threads, 2.6 s on eight). |
 | What decides a layout | The width of the window | The platform | A narrow desktop window and a phone need the same layout; a platform test gives two code paths that drift apart. |
-| Primary flow | Continuous vertical scrolling per chapter, with saved pagination as an alternative | Paged-only navigation | Scroll uses the native gesture path and leaves ordinary text free of page masks. |
+| Where a page may end inside a block | Between the rows the Kit painted, read from its hit testing (`source_offset_for_point`, `bounds_for_source_offset`) at sixteen places across the column | The grid of the lines of the text, the choice until 2026-12-10; a Markdown renderer of this crate that knows its lines; a second, hidden text view laid out to measure | The grid cut through rows of lists, code and tables, whose lines are not those of the text, and through a picture among words. The hit testing is public API of the Kit and needs no copy of the text; a second view would lay every chapter out twice, and an own renderer would give up selection, virtualisation and the parser shared with `mbook`. |
+| A page whose rows are not known yet | Drawn for a frame with its list as tall as the sheet, under a sheet of paper, then made again | Shown as guessed and corrected; hidden with an opacity of zero | A page that changes after it is shown looks broken. GPUI paints nothing at zero opacity, so the Kit would record no rows to read; under paper the text is painted and not seen. |
+| Which blocks are never divided | A picture, a diagram or a formula alone in its paragraph, and a thematic break | Every block that is not a paragraph of words, the choice until 2026-12-10 | RFC 0001 makes such a paragraph a figure, and the reader fits it to a page. Keeping a list or a table whole left most of a page blank before it. |
 | Reading | `BookReader`, lazily | `Book` for everything | A `Book` decodes every chapter and picture before the first line is shown. |
 | Finding text in a book | Scan chapter text on demand | Index the whole book at open | Opening a book stays lazy. Search retains its current match and reads no pictures, with a chapter scan for each step. |
 | Access to the reader | A snapshot on the main thread; the source behind a mutex for background tasks | Table lookups on the main thread | A lookup would wait for a mutex that a read holds during I/O. |
@@ -312,7 +314,6 @@ application.
 ## Future possibilities
 
 - **Two-page spreads**, which need two independently positioned columns.
-- **Scrolling from one chapter into the next.**
 - **A shell for iOS.** gpui-mobile has an iOS platform too; it needs an
   Xcode project and the scenes the iOS 27 SDK requires
   ([longbridge/gpui-mobile#44](https://github.com/longbridge/gpui-mobile/pull/44)).

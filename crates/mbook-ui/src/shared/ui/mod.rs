@@ -23,4 +23,3 @@ pub(crate) use icon_button::{back_button, icon_button, target_size};
 pub(crate) use language::follow_language;
 pub(crate) use page_header::{BAR_HEIGHT, page_header};
 pub(crate) use status_line::{announce, fit_notifications, status_line};
-pub(crate) use swipe::{Side, Sideways};

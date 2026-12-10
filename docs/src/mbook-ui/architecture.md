@@ -321,16 +321,13 @@ An open book is an entity with two parts.
   byte offset of every top-level block, found with `markdown`, the parser
   `mbook` itself uses. The main thread receives the text, a map from
   destination to `Destination`, the figure sources, and the offsets.
-- The reader and editor preview use the Markdown view of GPUI Kit.
-  The scrolling reader lets the list handle wheel and touchpad events.
-  The list of the Kit takes no padding from outside, so a scrolling text
-  is followed by one more block: a paragraph of invisible characters that a
-  plugin draws as empty room as tall as the footer and the bottom inset of
-  the window. Scrolled to its end, the text stops above the footer. The
-  room is not one of the blocks of the text: offsets, the reading place and
-  the end of the chapter leave it out, and a paged text has none. A text
-  with a list of footnotes has none either, because the Kit puts that list
-  after every block, the room included.
+- The reader and the editor preview use the Markdown view of GPUI Kit. The
+  preview scrolls; the reader shows a page at a time and takes the wheel
+  and touchpad events before the list does. Every input of the reader goes
+  through one call, `turn`: a tap at an edge, a click beside the text, a
+  swipe or a notch of the wheel (one turn per swipe, however long it
+  coasts), the keys and the footer buttons. A swipe or a tap over something
+  drawn over the text, such as a notification, is that thing's.
 - The Kit draws footnotes as GitHub does: it takes every definition out of
   its place, raises a number at each reference as a link to `#fn-N`, and
   lists the referenced footnotes in one block after the text, with links
@@ -347,15 +344,42 @@ An open book is an entity with two parts.
   link to a footnote activated from the keyboard, by assistive technology
   or with the middle button reaches the view's link handler and goes the
   same way.
-  The optional paged reader measures the top-level blocks and gives the
-  list a viewport exactly as tall as the selected page's content. A short
-  last page leaves blank space below it. Page breaks and picture sizes
-  are calculated from the full available sheet height.
-- Paragraphs split at rendered line boundaries, avoiding a single line at
-  either end of a break when there is room. A heading stays with the content
-  that follows when they fit together. Other blocks move intact to the next
-  page if they fit there. A block taller than a page splits on the body text
-  line grid because the Kit does not expose its own internal line boundaries.
+- The reader measures the top-level blocks and divides the column into
+  pages no taller than the sheet above the footer (`pages.rs`). A page shows
+  only its own lines and leaves the rest of the sheet blank. Picture sizes
+  are calculated from the full sheet height.
+- A block is divided by its kind, told from its source:
+  - a paragraph of words splits between its lines, which are on the grid of
+    the text, avoiding a single line at either end of a break when there is
+    room;
+  - a figure (a picture, a diagram or a formula alone in its paragraph) and
+    a thematic break are never divided. A figure is fitted to the sheet less
+    a paragraph gap and a line, so it always fits on a page of its own;
+  - a list, a quotation, a table, code, the footnotes and a paragraph with a
+    picture or a formula among its words are divided between their rows.
+    A block that would fit on a page of its own is divided only when at
+    least two lines of it stay on each side;
+  - a heading stays with the content that follows.
+- The Kit does not tell where the rows of a block are, so the reader asks
+  its hit testing once the block is painted. At points across the column,
+  sixteen to a row, `source_offset_for_point` gives a place in the source
+  and `bounds_for_source_offset` the box of the caret there, which is as
+  tall as its row, or as a picture beside it. A place where a row starts and
+  no row above reaches past is a place a page may end (`pages::scan`). The
+  rows seen of each block are kept until the heights or the measures
+  change.
+- The Kit answers only for what it painted inside the visible part of its
+  view. A page that ends in a block whose rows are not known, or starts in
+  one at a place that is not a row, is *unsettled*: it is drawn for a frame
+  with its list and its clip as tall as the sheet, so the rows of the next
+  block are painted too, under a sheet of paper that hides them. The rows
+  are read before the next frame, the pages are made again, and the reader
+  stays on the page that now starts nearest to where it was. After four
+  frames a page is shown as it is. Until its rows are known, a block that
+  does not fit goes to the next page whole, and one taller than a page is
+  cut on the grid of the text. On the last page the list stays as tall as
+  the page, since a list taller than the text after its top fills itself
+  with the page before.
 - Each chapter contributes its measured page count to the book total. Until
   a chapter has been paginated, its count is estimated from its decoded
   length and the observed density of measured, multi-page chapters. With
@@ -367,9 +391,8 @@ An open book is an entity with two parts.
   keeps its dimensions as the slider appears and disappears.
 - The stored place remains the chapter path and a byte offset. For a
   viewport or page starting inside a block, the reader estimates the byte
-  offset from that block's vertical fraction. Scrolling uses the list’s
-  proportional anchor on remeasurement. Pagination finds the new page from
-  its block anchor. The layouts exchange the chapter source offset. After
+  offset from that block's vertical fraction. The reader finds the new page
+  from its block anchor. After
   an in-app edit, a short quotation can relocate the source block. The
   reader writes the position at most once a second and when the book closes.
 - Find starts with the current chapter and reads one chapter at a time on the
@@ -383,8 +406,10 @@ An open book is an entity with two parts.
   with `read_resolve` on the background when the link is followed.
 - Turning past the last page opens the first page of the next chapter.
   Turning back from the first page opens the last page of the previous
-  chapter. Page turns take effect immediately by default. The optional animation
-  is subject to the reduced-motion setting.
+  chapter. Page turns take effect immediately by default. The optional
+  slide is subject to the reduced-motion setting. The setting is stored
+  in the row that once held the layout, `reading_flow`; a stored `scroll`
+  reads as pages turned at once.
 - Editing a book closes its source first, so that the file can be replaced
   on every platform; the reader reopens the book afterwards.
 

@@ -84,15 +84,6 @@ struct Spot {
     offset: u32,
 }
 
-/// Whether scrolling a text from `previous` to `now` brings the hidden
-/// controls back: scrolling back within a chapter, as a reader looking for
-/// them does, or reaching its end, where the next chapter is a control away.
-/// Scrolling on hides nothing and shows nothing.
-fn reveals(previous: Spot, now: Spot, at_end: bool) -> bool {
-    let back = previous.chapter == now.chapter && now.offset < previous.offset;
-    back || at_end
-}
-
 /// Where a chapter is opened.
 enum Arrival {
     Offset(u32),
@@ -277,20 +268,13 @@ impl ReaderPage {
         let search = SearchBar::new(|| t!("reader.find_in_book"), window, cx);
         let subscriptions = vec![
             cx.subscribe(&search.input, Self::on_search_input),
-            cx.observe(&appearance, |this, appearance, cx| {
-                let paged = appearance.read(cx).settings().reading.flow.is_paged();
-                this.view.update(cx, |view, cx| view.set_paged(paged, cx));
-                cx.notify();
-            }),
+            cx.observe(&appearance, |_, _, cx| cx.notify()),
             cx.subscribe(&scrubber.slider, |this, _, event, cx| {
                 this.on_scrub(event, cx);
             }),
             cx.subscribe(&view, |this, _, event, cx| match event {
                 ChapterViewEvent::Moved => this.sample(cx),
-                ChapterViewEvent::Turn(direction) => this.screen(*direction, cx),
-                ChapterViewEvent::Chapter(direction) => {
-                    this.chapter_step(*direction == Direction::Forward, cx);
-                }
+                ChapterViewEvent::Turn(direction) => this.turn(*direction, cx),
             }),
         ];
         let wake_task = cx.spawn(async move |this, cx| {
@@ -820,8 +804,8 @@ impl ReaderPage {
         }
     }
 
-    /// Moves by a screen; at the end of the chapter, into the next.
-    fn screen(&mut self, direction: Direction, cx: &mut Context<'_, Self>) {
+    /// Turns a page; past the end of the chapter, into the next.
+    fn turn(&mut self, direction: Direction, cx: &mut Context<'_, Self>) {
         self.touch(cx);
         let (at_edge, loading) = {
             let view = self.view.read(cx);
@@ -881,24 +865,15 @@ impl ReaderPage {
             return;
         }
         let chapter = reading.chapter;
-        let (offset, at_end, number, paged) = {
+        let (offset, at_end, number) = {
             let view = self.view.read(cx);
-            (
-                view.top_offset(cx),
-                view.at_end(cx),
-                view.page_number(),
-                view.is_paged(),
-            )
+            (view.top_offset(cx), view.at_end(cx), view.page_number())
         };
         if let Some((_, count)) = number {
             self.pages.record(chapter, count);
         }
         let snapshot = Arc::clone(&reading.snapshot);
-        let previous = self.spot;
         self.spot = Spot { chapter, offset };
-        if !paged && reveals(previous, self.spot, at_end) {
-            self.touch(cx);
-        }
         let previous = Library::global(cx)
             .read(cx)
             .book(self.key)
@@ -1020,12 +995,7 @@ fn chapter_view(
         appearance.initialize_reader(window, cx);
     });
     let class = appearance.read(cx).size_class(window);
-    let build = if appearance.read(cx).settings().reading.flow.is_paged() {
-        ChapterView::paged
-    } else {
-        ChapterView::new
-    };
-    (class, cx.new(|cx| build(window, cx)))
+    (class, cx.new(|cx| ChapterView::paged(window, cx)))
 }
 
 /// Tells the view of the text where its pictures come from and hands what

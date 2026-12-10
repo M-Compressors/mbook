@@ -10,7 +10,7 @@ use gpui_kit::component::input::SelectAll;
 
 use super::stage::Stage;
 use crate::app::show_about;
-use crate::entities::catalogue::{ReadingFlow, Settings};
+use crate::entities::catalogue::Settings;
 use crate::error::{Error, Result};
 use crate::features::import_book::{ImportQueue, ImportStatus};
 use crate::pages::library::LibraryEvent;
@@ -51,11 +51,6 @@ fn keep_controls(settings: &mut Settings) {
 fn large_text(settings: &mut Settings) {
     keep_controls(settings);
     settings.text_size = 44.0;
-}
-
-fn paged_text(settings: &mut Settings) {
-    keep_controls(settings);
-    settings.reading.flow = ReadingFlow::Pages;
 }
 
 const fn shot(name: &'static str, library: Library, run: fn(&mut Stage) -> Result<()>) -> Shot {
@@ -210,7 +205,7 @@ fn other_shots() -> Vec<Shot> {
             ..shot("05-reader-chapter", Library::Books, open_reader)
         },
         Shot {
-            settings: paged_text,
+            settings: keep_controls,
             ..shot("05b-reader-next-page", Library::Books, reader_next_page)
         },
         Shot {
@@ -397,9 +392,18 @@ pub(super) fn reading_latency(stage: &mut Stage) -> Result<Vec<(&'static str, Du
 /// Opens the picture of the chapter over the window.
 fn open_picture(stage: &mut Stage) -> Result<()> {
     open_reader(stage)?;
-    // The picture is under the table, below the place the reader opens at.
-    stage.scroll("chapter-text", -12.0)?;
-    stage.click_label("The orchard at dusk, seen from the gate")?;
+    // The picture is under the table, a page or two after the place the
+    // reader opens at: the pages are turned until a click on it opens it.
+    for _ in 0..6 {
+        stage.click("next-page")?;
+        if stage
+            .click_label("The orchard at dusk, seen from the gate")
+            .is_ok()
+            && stage.has("picture-viewer-zoom-in")?
+        {
+            break;
+        }
+    }
     // The picture is decoded again for the viewer.
     stage.settle()?;
     stage.settle()

@@ -75,24 +75,28 @@ Compact
 
 ## Reader
 
-- Read in one scrolling column. Page Up and Page Down move by a screen;
-  Home and End move to the chapter boundaries. The footer and chapter
-  shortcuts can advance to the next chapter, and so does a swipe to the
-  left, with a finger or two on a trackpad; a swipe to the right goes to
-  the previous one. **Read one page at a time** adds page turns and
-  book-wide page numbers; there a swipe turns a page. A number is
-  approximate until the reader has measured every chapter at the current
-  typography.
+- Read one page at a time. Every way of moving turns one page: a tap or a
+  click near the right or the left edge, a swipe to the left or to the
+  right with a finger or two on a trackpad, a notch of the wheel, Space,
+  Shift+Space, the arrows, Page Up and Page Down, and the **Next page** and
+  **Previous page** buttons. Past the last page of a chapter the next
+  chapter opens at its first page, and before the first page the previous
+  one opens at its last. Home and End go to the first and the last page of
+  the chapter; Command+[ and Command+] (Control on other systems), the
+  contents and the reading slider go to another chapter.
+- A page ends between two lines. A picture, a diagram or a formula alone in
+  its paragraph is fitted to the page and is never divided; it starts the
+  next page when it does not fit under the text before it. A list, a
+  quotation, a table, code or a paragraph with a picture among its words is
+  divided between its rows, so that no line and no picture is cut. The page
+  numbers count the whole book; a number is approximate until the reader has
+  measured every chapter at the current typography.
 - The reading slider previews the chapter and progress while seeking.
   It appears on hover, while in use, or on keyboard focus. Progress can
   be hidden from the appearance panel. While the controls are hidden, the
-  header keeps its space, and so does the footer of one page at a time. A
-  scrolling text runs to the bottom of the window under its footer, which
-  stays; the text fades into the page behind its buttons and status, and
-  scrolled to the end of a chapter, its last line stops above them. Move the
-  pointer, tap the middle of the text, scroll back or press a key to show
-  the controls; they also come back at the end of a chapter. A tap or a
-  swipe on a notification is the notification's, not the text's.
+  header and the footer keep their space. Move the pointer, tap the middle
+  of the text or press a key to show the controls. A tap or a swipe on a
+  notification is the notification's, not the text's.
 - A book opened for the first time opens where its text begins, past the
   cover and the title page, when the book marks that place. After that it
   reopens where it was left.
@@ -103,8 +107,8 @@ Compact
   or **Return to previous passage** comes back. Contents and **Aa** open in
   popovers on expanded windows and bottom sheets on smaller windows.
 - **Aa** offers typeface, size and theme. Advanced appearance includes line
-  height, width, paragraph spacing, heavier text, paging, motion and
-  progress visibility. Reset appearance keeps the current reading place.
+  height, width, paragraph spacing, heavier text, page-turn animation,
+  motion and progress visibility. Reset appearance keeps the current reading place.
 - **Find in book** (Command+F or Control+F) searches visible chapter text
   without regard to case. Matches wrap across chapters. The bar shows the
   chapter and excerpt. For supported Markdown spans the text is highlighted.
@@ -319,7 +323,6 @@ screen on a compact one.
 | Wide-window column | 45 to 80 zero-glyph advances | 60 |
 | Paragraph gap | 0 to 2 em | 0.7 em |
 | Heavier text | 400 or 500 where the family supplies it | 400 |
-| Reading layout | Scroll or pages | Scroll |
 | Page-turn animation | Off or on, subject to reduced motion | Off |
 | Reading progress | Visible or hidden | Visible |
 | Language | System language, English, Русский | System language |

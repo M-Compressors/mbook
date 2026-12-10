@@ -44,33 +44,34 @@ pub(crate) const LINE_HEIGHT: (f32, f32) = (1.3, 2.0);
 /// The range of the size of the interface, as a multiple of 100%.
 const INTERFACE_SCALE: (f32, f32) = (1.0, 2.0);
 
-/// The ways the reader moves through a chapter.
+/// The row that keeps how a page is turned. Its name and values are those of
+/// the setting it replaced, which also offered scrolling: a stored `scroll`
+/// reads as pages turned at once.
+const PAGE_TURN: &str = "reading_flow";
+
+/// How the reader turns a page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum ReadingFlow {
+pub(crate) enum PageTurn {
+    /// The next page is there at once.
     #[default]
-    Scroll,
-    Pages,
-    AnimatedPages,
+    AtOnce,
+    /// The page slides out and the next one in, unless motion is reduced.
+    Slide,
 }
 
-impl ReadingFlow {
-    pub(crate) fn is_paged(self) -> bool {
-        self != Self::Scroll
-    }
-
+impl PageTurn {
     fn name(self) -> &'static str {
         match self {
-            Self::Scroll => "scroll",
-            Self::Pages => "pages",
-            Self::AnimatedPages => "animated-pages",
+            Self::AtOnce => "pages",
+            Self::Slide => "animated-pages",
         }
     }
 
     fn from_name(name: &str) -> Self {
-        match name {
-            "pages" => Self::Pages,
-            "animated-pages" => Self::AnimatedPages,
-            _ => Self::Scroll,
+        if name == Self::Slide.name() {
+            Self::Slide
+        } else {
+            Self::AtOnce
         }
     }
 }
@@ -81,7 +82,7 @@ pub(crate) struct ReadingOptions {
     pub(crate) column: f32,
     pub(crate) paragraph_gap: f32,
     pub(crate) heavier: bool,
-    pub(crate) flow: ReadingFlow,
+    pub(crate) page_turn: PageTurn,
     pub(crate) hide_progress: bool,
     /// The first reader opening or a previous explicit size set the size.
     pub(crate) size_set: bool,
@@ -93,7 +94,7 @@ impl Default for ReadingOptions {
             column: 60.0,
             paragraph_gap: 0.7,
             heavier: false,
-            flow: ReadingFlow::Scroll,
+            page_turn: PageTurn::AtOnce,
             hide_progress: false,
             size_set: false,
         }
@@ -165,7 +166,7 @@ impl Settings {
                 self.reading.paragraph_gap.to_string(),
             ),
             ("reading_heavier", self.reading.heavier.to_string()),
-            ("reading_flow", self.reading.flow.name().to_owned()),
+            (PAGE_TURN, self.reading.page_turn.name().to_owned()),
             (
                 "reading_hide_progress",
                 self.reading.hide_progress.to_string(),
@@ -210,9 +211,9 @@ impl Settings {
                     default.reading.paragraph_gap,
                 ),
                 heavier: flag(rows, "reading_heavier", default.reading.heavier),
-                flow: rows
-                    .get("reading_flow")
-                    .map_or(ReadingFlow::default(), |name| ReadingFlow::from_name(name)),
+                page_turn: rows
+                    .get(PAGE_TURN)
+                    .map_or(PageTurn::default(), |name| PageTurn::from_name(name)),
                 size_set: rows.contains_key(name::TEXT_SIZE),
                 hide_progress: flag(rows, "reading_hide_progress", default.reading.hide_progress),
             },
@@ -294,7 +295,7 @@ mod tests {
                 column: 71.0,
                 paragraph_gap: 1.4,
                 heavier: true,
-                flow: ReadingFlow::AnimatedPages,
+                page_turn: PageTurn::Slide,
                 hide_progress: true,
                 size_set: true,
             },
@@ -320,6 +321,20 @@ mod tests {
         assert!(!Settings::default().agents.serve);
         let on = Settings::decode(&stored(&[(name::SERVE_MCP, "true")]));
         assert!(on.agents.serve);
+    }
+
+    #[test]
+    fn a_stored_scrolling_layout_reads_as_pages_turned_at_once() {
+        for stored_flow in ["scroll", "pages", "sideways", ""] {
+            let settings = Settings::decode(&stored(&[(PAGE_TURN, stored_flow)]));
+            assert_eq!(
+                settings.reading.page_turn,
+                PageTurn::AtOnce,
+                "{stored_flow:?}"
+            );
+        }
+        let sliding = Settings::decode(&stored(&[(PAGE_TURN, "animated-pages")]));
+        assert_eq!(sliding.reading.page_turn, PageTurn::Slide);
     }
 
     #[test]

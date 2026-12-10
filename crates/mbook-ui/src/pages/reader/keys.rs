@@ -19,10 +19,10 @@ pub(super) const SCRUBBER: &str = "ReadingPosition";
 actions!(
     reader,
     [
-        /// Moves a screen towards the end.
-        ScreenForward,
-        /// Moves a screen towards the start.
-        ScreenBack,
+        /// Turns to the next page; past the last, to the next chapter.
+        PageForward,
+        /// Turns to the previous page; before the first, to the previous chapter.
+        PageBack,
         /// Goes to the start of the chapter.
         ChapterStart,
         /// Goes to the end of the chapter.
@@ -54,14 +54,14 @@ pub(crate) fn bind(cx: &mut App) {
     }
     cx.set_global(Bound);
     let keys: [(&str, Box<dyn Action>); 12] = [
-        ("space", Box::new(ScreenForward)),
-        ("pagedown", Box::new(ScreenForward)),
-        ("down", Box::new(ScreenForward)),
-        ("right", Box::new(ScreenForward)),
-        ("shift-space", Box::new(ScreenBack)),
-        ("pageup", Box::new(ScreenBack)),
-        ("up", Box::new(ScreenBack)),
-        ("left", Box::new(ScreenBack)),
+        ("space", Box::new(PageForward)),
+        ("pagedown", Box::new(PageForward)),
+        ("down", Box::new(PageForward)),
+        ("right", Box::new(PageForward)),
+        ("shift-space", Box::new(PageBack)),
+        ("pageup", Box::new(PageBack)),
+        ("up", Box::new(PageBack)),
+        ("left", Box::new(PageBack)),
         ("home", Box::new(ChapterStart)),
         ("end", Box::new(ChapterEnd)),
         ("secondary-[", Box::new(PreviousChapter)),
@@ -103,11 +103,11 @@ pub(crate) fn bind(cx: &mut App) {
 /// Which third of the text a tap fell on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Zone {
-    /// The left edge: a screen back.
+    /// The left edge: a page back.
     Left,
     /// The middle: the controls.
     Middle,
-    /// The right edge: a screen forward.
+    /// The right edge: a page forward.
     Right,
 }
 

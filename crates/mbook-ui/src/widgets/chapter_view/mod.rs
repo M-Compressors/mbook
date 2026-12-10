@@ -7,14 +7,17 @@
 //!
 //! The text is moved through in one of two ways:
 //!
-//! * **scrolled**, by default in the reader and in the editor preview;
-//! * **a page at a time**, when the reader enables pagination.
-//!   The Kit lays the chapter out as one column and tells the height of every
-//!   block; [`pages`] divides that column into pages that end between two
-//!   lines. The list viewport fits the page’s visible content, leaving the
-//!   rest of the sheet blank. Optional page-turn motion uses the motion
-//!   of the Kit: the page slides out towards where it came from and the next
-//!   one slides in.
+//! * **scrolled**, in the preview of the editor;
+//! * **a page at a time**, in the reader. The Kit lays the chapter out as one
+//!   column and tells the height of every block; [`pages`] divides that
+//!   column into pages that end between two lines, and never inside a
+//!   figure or a row of a block. Where the rows of a block are is asked of
+//!   the hit testing of the Kit once the block is painted: a page that ends
+//!   in such a block waits under a sheet of paper, with the whole sheet
+//!   painted, for a frame until its rows are seen. The page shows only its
+//!   own lines and leaves the rest of the sheet blank. The page may slide as
+//!   it is turned, with the motion of the Kit: out towards where it came from
+//!   while the next one slides in.
 //!
 //! # What the Kit does and does not give
 //!
@@ -37,12 +40,10 @@
 //!   two plugins, which draw what the widget drew of its source on the
 //!   background ([`figures`]). The text is handed to the Kit when its figures
 //!   are drawn, so that it is laid out once, at its final heights.
-//! * **Room after the text.** A list of the Kit ends where its last item
-//!   ends and takes no padding from outside. A scrolling text is therefore
-//!   followed by one more block, drawn as empty room as tall as what its
-//!   owner lays over the bottom of it, so that its end can be scrolled above
-//!   that ([`tail`]). The block is not part of the text: offsets, blocks and
-//!   the end of the text leave it out.
+//! * **Rows.** The Kit does not tell where the lines of a block are. Its hit
+//!   testing gives, for a point it painted, the place in the source and the
+//!   box of the caret there, which is as tall as its row or as the picture it
+//!   stands beside; [`pages::scan`] reads the rows of a block from that.
 //! * **Structure for assistive technology.** The Kit's Markdown view reports
 //!   no roles of its own (no heading levels, lists or tables), so the widget
 //!   wraps the text in one named article. This is a gap of the Kit.
@@ -56,7 +57,6 @@ mod figures;
 mod layout;
 mod notes;
 mod pages;
-mod tail;
 #[cfg(test)]
 mod tests;
 mod wheel;
@@ -90,14 +90,14 @@ use self::blocks::Items;
 use self::enlarge::{BlockPictures, SourceOf};
 use self::figures::{BlockFigures, LineFigures, Stage, Table};
 use self::notes::Footnotes;
-use self::pages::{Block, BlockKind, Measures, Page};
+use self::pages::{Block, BlockKind, Measures, Page, Rows};
 use self::wheel::{Travel, Wheel};
-use crate::entities::catalogue::{ReadingFlow, Settings};
+use crate::entities::catalogue::{PageTurn, Settings};
 use crate::entities::figure::{FigureSources, Figures, Palette};
 use crate::entities::picture::Bitmap;
 use crate::features::appearance::Appearance;
 use crate::shared::compute;
-use crate::shared::ui::{Side, Sideways, page_colors};
+use crate::shared::ui::page_colors;
 
 pub(crate) use enlarge::{EnlargeHandler, Enlarged};
 pub(crate) use figures::fitted;
@@ -114,6 +114,12 @@ const ARRIVE: Duration = Duration::from_millis(220);
 const SCROLLBAR_ROOM: f32 = 24.0;
 /// The least width of a margin that shows where a click turns the page.
 const MARGIN_HINT: f32 = 56.0;
+/// How many places across a block its rows are looked for at: enough to find
+/// the rows of every cell of a table.
+const ROW_PROBES: u16 = 16;
+/// How many frames a page waits for its rows to be seen before it is shown
+/// as it is.
+const SETTLE_FRAMES: u32 = 4;
 
 /// How far a picture has come, as the owner of a text tells the view.
 #[derive(Clone)]
@@ -157,13 +163,10 @@ pub(crate) enum Direction {
 pub(crate) enum ChapterViewEvent {
     /// The place in the text changed, or the number of its pages.
     Moved,
-    /// The reader asked for the next or the previous page with the wheel or
-    /// with a click beside the text. The owner turns it, since past the last
-    /// page it is the owner who knows what follows.
+    /// The reader asked for the next or the previous page with the wheel, a
+    /// swipe or a click beside the text. The owner turns it, since past the
+    /// last page it is the owner who knows what follows.
     Turn(Direction),
-    /// The reader swiped sideways over a scrolling text, for the next or the
-    /// previous chapter.
-    Chapter(Direction),
 }
 
 /// The turn of a page that is being drawn.
@@ -196,6 +199,11 @@ struct Paging {
     turn: Option<Turn>,
     turns: u64,
     wheel: Wheel,
+    /// The rows seen of the blocks divided between rows, by item, for the
+    /// heights and measures the pages were made from.
+    rows: HashMap<usize, Rows>,
+    /// Frames the page that is shown has waited to be settled.
+    unsettled: u32,
 }
 
 /// Where the text is to be put once it is laid out.
@@ -224,6 +232,9 @@ pub(crate) struct ChapterView {
     shown: SharedString,
     /// How the blocks of `text` are laid out in the items of the Kit.
     items: Items,
+    /// The kind of each item, for dividing pages, found from `shown` and
+    /// `items` when first asked for.
+    kinds: Option<Rc<[BlockKind]>>,
     /// Whether `items` and `notes` are those of `text`.
     blocks_ready: bool,
     /// The footnotes of `text`, as the Kit numbers them.
@@ -260,15 +271,11 @@ pub(crate) struct ChapterView {
     generation: u64,
     /// `Some` when the text is shown a page at a time.
     paging: Option<Paging>,
-    /// The height of the room after a scrolling text, in pixels.
-    end_room: f32,
     /// Only a geometry change invalidates measured text.
     geometry: Option<Geometry>,
     search: Option<Range<usize>>,
     applied_search: Option<Hsla>,
     observed_scroll: Rc<Cell<Option<ListOffset>>>,
-    /// A sideways swipe over the scrolling text, between its events.
-    sideways: Sideways,
     blocks_task: Option<Task<()>>,
     alt_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -339,6 +346,63 @@ fn measured_heights(list: &ListState) -> Option<Vec<f32>> {
     heights
 }
 
+/// Looks at the rows the last frame painted of the blocks of `blocks` on the
+/// page of `paging` that is shown, when that page is not settled, and keeps
+/// them in `paging`. `true` when rows were seen that were not known.
+fn see_rows(
+    paging: &mut Paging,
+    state: &TextViewState,
+    blocks: &[Block],
+    measures: Measures,
+) -> bool {
+    let Some(&page) = paging.pages.get(paging.page).filter(|page| !page.settled) else {
+        paging.unsettled = 0;
+        return false;
+    };
+    paging.unsettled += 1;
+    let list = state.list_state();
+    // Only what the last frame painted can be asked about.
+    let at = list.logical_scroll_top();
+    if at.item_ix != page.item || (at.offset_in_item.as_f32() - page.offset).abs() > 0.5 {
+        return false;
+    }
+    let view = state.bounds();
+    let mut seen = false;
+    for (item, &block) in blocks.iter().enumerate().skip(page.item) {
+        let Some(bounds) = list
+            .bounds_for_item(item)
+            .filter(|bounds| bounds.top() < view.bottom())
+        else {
+            break;
+        };
+        let top = bounds.top().as_f32();
+        let from = bounds.top().max(view.top()).as_f32();
+        let to = bounds.bottom().min(view.bottom()).as_f32();
+        let rows = paging.rows.entry(item).or_default();
+        let wanted = pages::divided_between_rows(block, measures)
+            && to - from >= 1.0
+            && !rows.covers(from - top, to - top);
+        if !wanted {
+            continue;
+        }
+        let left = bounds.left().as_f32();
+        let width = bounds.size.width.as_f32();
+        let xs: Vec<f32> = (0..ROW_PROBES)
+            .map(|probe| left + width * (f32::from(probe) + 0.5) / f32::from(ROW_PROBES))
+            .collect();
+        let breaks: Vec<f32> = pages::scan(&xs, from, to, |x, y| {
+            let hit = state.source_offset_for_point(point(px(x), px(y)))?;
+            let caret = state.bounds_for_source_offset(hit.offset(), hit.affinity())?;
+            Some((caret.top().as_f32(), caret.bottom().as_f32()))
+        })
+        .into_iter()
+        .map(|at| at - top)
+        .collect();
+        seen |= rows.add(from - top, to - top, &breaks);
+    }
+    seen
+}
+
 impl EventEmitter<ChapterViewEvent> for ChapterView {}
 
 impl ChapterView {
@@ -364,6 +428,7 @@ impl ChapterView {
             text: SharedString::default(),
             shown: SharedString::default(),
             items: Items::default(),
+            kinds: None,
             blocks_ready: true,
             notes: Arc::default(),
             pressed_note: None,
@@ -386,81 +451,19 @@ impl ChapterView {
             laid_out: false,
             generation: 0,
             paging,
-            end_room: 0.0,
             geometry: None,
             search: None,
             applied_search: None,
             observed_scroll: Rc::default(),
-            sideways: Sideways::default(),
             blocks_task: None,
             alt_task: None,
             _subscriptions: subscriptions,
         }
     }
 
-    /// Changes the reader layout around the current source position.
-    pub(crate) fn set_paged(&mut self, paged: bool, cx: &mut Context<'_, Self>) {
-        if paged == self.paging.is_some() {
-            return;
-        }
-        let offset = self.top_offset(cx);
-        self.paging = paged.then(Paging::default);
-        self.picture_height = None;
-        // Only a scrolling text is followed by room.
-        self.feed(cx);
-        self.state.read(cx).list_state().remeasure();
-        self.land(Landing::Offset(offset), cx);
-    }
-
     /// Whether the text is shown a page at a time.
     pub(crate) fn is_paged(&self) -> bool {
         self.paging.is_some()
-    }
-
-    /// Leaves `room` pixels after the end of a scrolling text, for what the
-    /// owner lays over the bottom of it: scrolled to its end, the text stops
-    /// above that. A paged text has no such room.
-    pub(crate) fn set_end_room(&mut self, room: f32, cx: &mut Context<'_, Self>) {
-        let room = room.max(0.0);
-        if (room - self.end_room).abs() < 0.5 {
-            return;
-        }
-        self.end_room = room;
-        if self.has_tail() {
-            let list = self.state.read(cx).list_state().clone();
-            let items = list.item_count();
-            if items > 0 {
-                list.remeasure_items(items - 1..items);
-            }
-        }
-        cx.notify();
-    }
-
-    /// Whether the Kit is given the text followed by [`tail::TAIL`]: a
-    /// scrolling text that has some and no list of footnotes, which the Kit
-    /// would put after the room.
-    fn has_tail(&self) -> bool {
-        self.paging.is_none() && !self.shown.is_empty() && !self.notes.has_list()
-    }
-
-    /// What the Kit is given to show when the figures are drawn.
-    fn fed_text(&self) -> SharedString {
-        if self.has_tail() {
-            format!("{}{}", self.shown, tail::TAIL).into()
-        } else {
-            self.shown.clone()
-        }
-    }
-
-    /// The number of items of `list` that show the text, without the room
-    /// after it.
-    fn text_items(&self, list: &ListState) -> usize {
-        let items = list.item_count();
-        if self.has_tail() {
-            items.saturating_sub(1)
-        } else {
-            items
-        }
     }
 
     /// Shows `markdown`. The blocks are found on the background; until they
@@ -614,7 +617,7 @@ impl ChapterView {
                 .offset_of_place(self.text.len(), list.item_count(), item, part);
         }
         let top = list.logical_scroll_top();
-        let items = self.text_items(list);
+        let items = list.item_count();
         if items > 0 && top.item_ix >= items {
             // Only the room after the text is at the top.
             return u32::try_from(self.text.len()).unwrap_or(u32::MAX);
@@ -681,13 +684,7 @@ impl ChapterView {
 
     /// Whether the Kit has parsed the text that was set last.
     fn parsed(&self, cx: &App) -> bool {
-        let rendered = self.state.read(cx).rendered_text();
-        let source = rendered.source();
-        if self.has_tail() {
-            tail::is_followed(source, &self.shown)
-        } else {
-            source == self.shown.as_ref()
-        }
+        self.state.read(cx).rendered_text().source() == self.shown.as_ref()
     }
 
     /// Whether the start of the text is at the top of the window.
@@ -750,21 +747,6 @@ impl ChapterView {
     /// tests.
     #[cfg(test)]
     fn item_count(&self, cx: &App) -> usize {
-        self.text_items(self.state.read(cx).list_state())
-    }
-
-    /// The bottom of the last list item that shows the text, in window
-    /// pixels, for tests. `None` while it is not laid out.
-    #[cfg(test)]
-    pub(crate) fn end_of_text(&self, cx: &App) -> Option<f32> {
-        let list = self.state.read(cx).list_state();
-        let item = self.text_items(list).checked_sub(1)?;
-        Some(list.bounds_for_item(item)?.bottom().as_f32())
-    }
-
-    /// The number of all list items of the Kit's view, for tests.
-    #[cfg(test)]
-    fn all_items(&self, cx: &App) -> usize {
         self.state.read(cx).list_state().item_count()
     }
 
@@ -773,6 +755,7 @@ impl ChapterView {
         self.text = markdown.to_owned().into();
         self.observed_scroll.set(None);
         self.shown = self.text.clone();
+        self.kinds = None;
         // A paged text is hidden until it is divided, so it always has a
         // place to be put at.
         self.landing = self.paging.is_some().then_some(Landing::Start);
@@ -799,12 +782,14 @@ impl ChapterView {
             Some(given) if !text.contains("[^") => {
                 self.notes = Arc::default();
                 self.items = Items::new(given, &self.notes);
+                self.kinds = None;
                 self.blocks_ready = true;
                 drop(self.blocks_task.take());
             }
             given => {
                 self.notes = Arc::default();
                 self.items = Items::default();
+                self.kinds = None;
                 self.blocks_ready = false;
                 let generation = self.generation;
                 self.blocks_task = Some(cx.spawn(async move |this, cx| {
@@ -830,16 +815,12 @@ impl ChapterView {
     }
 
     /// Takes the blocks and the footnotes of the text, found in the
-    /// background. A list of footnotes takes the room after a scrolling
-    /// text away, so the text is given to the Kit again.
+    /// background.
     fn found_blocks(&mut self, items: Items, notes: Footnotes, cx: &mut Context<'_, Self>) {
-        let tail = self.has_tail();
         self.items = items;
+        self.kinds = None;
         self.notes = Arc::new(notes);
         self.blocks_ready = true;
-        if self.has_tail() != tail {
-            self.feed(cx);
-        }
         cx.notify();
     }
 
@@ -849,7 +830,7 @@ impl ChapterView {
         let shown = if self.held {
             SharedString::default()
         } else {
-            self.fed_text()
+            self.shown.clone()
         };
         self.state
             .update(cx, |state, cx| state.set_text(&shown, cx));
@@ -895,7 +876,7 @@ impl ChapterView {
         self.figures.set(Arc::new(figures));
         let at = self.top_offset(cx);
         let waited = std::mem::take(&mut self.held);
-        let shown = self.fed_text();
+        let shown = self.shown.clone();
         self.state.update(cx, |state, cx| {
             // The same text is no new text to the Kit: it is taken away first.
             state.set_text("", cx);
@@ -940,6 +921,7 @@ impl ChapterView {
                 };
                 let at = this.top_offset(cx);
                 this.shown = replaced.into();
+                this.kinds = None;
                 this.feed(cx);
                 this.land(Landing::Offset(at), cx);
             })
@@ -997,7 +979,7 @@ impl ChapterView {
             Landing::Offset(offset) => {
                 let (item_ix, part) =
                     self.items
-                        .place_of_offset(self.text.len(), self.text_items(&list), offset);
+                        .place_of_offset(self.text.len(), list.item_count(), offset);
                 list.scroll_to(ListOffset {
                     item_ix,
                     offset_in_item: px(0.0),
@@ -1039,6 +1021,7 @@ impl ChapterView {
                 paging.page_of_anchor(measures)
             }
         };
+        paging.unsettled = 0;
         if !matches!(landing, Landing::Offset(_)) {
             paging.keep_anchor();
         }
@@ -1086,6 +1069,7 @@ impl ChapterView {
             id: paging.turns,
         });
         paging.page = target;
+        paging.unsettled = 0;
         paging.keep_anchor();
         cx.emit(ChapterViewEvent::Moved);
         cx.notify();
@@ -1093,70 +1077,101 @@ impl ChapterView {
 
     /// Divides a paged text into pages again when the heights of its blocks,
     /// the height of the window or the lines of the text are not what the
-    /// pages were made from. Runs before a frame is drawn, on what the frame
-    /// before laid out.
+    /// pages were made from, or when rows of a block were seen that the pages
+    /// did not know. Runs before a frame is drawn, on what the frame before
+    /// laid out and painted.
     fn repaginate(&mut self, line: f32, gap: f32, cx: &mut Context<'_, Self>) {
-        let Some(paging) = &self.paging else {
+        let Some(mut paging) = self.paging.take() else {
             return;
         };
-        // The list still holds the text before this one until the Kit has
-        // laid the new one out.
-        let stale = paging.measures.is_none() && !self.laid_out;
-        if stale || !self.parsed(cx) {
-            return;
-        }
-        let list = self.state.read(cx).list_state().clone();
-        let page = paging.height.get().as_f32();
-        let Some(heights) = measured_heights(&list) else {
-            return;
-        };
-        if page < 1.0 {
-            return;
-        }
-        let measures = Measures { page, line, gap };
-        let kinds = self.kinds(heights.len());
-        let Some(paging) = &mut self.paging else {
-            return;
-        };
-        if paging.measures == Some(measures) && paging.heights == heights {
-            return;
-        }
-        let blocks: Vec<Block> = heights
-            .iter()
-            .zip(kinds)
-            .map(|(&height, kind)| Block { height, kind })
-            .collect();
-        let before = (paging.page, paging.pages.len());
-        paging.pages = pages::paginate(&blocks, measures);
-        paging.heights = heights;
-        paging.measures = Some(measures);
-        paging.page = paging.page_of_anchor(measures);
-        if before != (paging.page, paging.pages.len()) {
+        let moved = self.divide(&mut paging, line, gap, cx);
+        self.paging = Some(paging);
+        if moved {
             cx.emit(ChapterViewEvent::Moved);
         }
     }
 
-    /// The kind of each of the `items` blocks of the list, by its first line.
+    /// Does the work of [`Self::repaginate`] on `paging`, taken out of the
+    /// view. `true` when the page shown or the number of pages changed.
+    fn divide(
+        &mut self,
+        paging: &mut Paging,
+        line: f32,
+        gap: f32,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        // The list still holds the text before this one until the Kit has
+        // laid the new one out.
+        let stale = paging.measures.is_none() && !self.laid_out;
+        if stale || !self.parsed(cx) {
+            return false;
+        }
+        let list = self.state.read(cx).list_state().clone();
+        let page = paging.height.get().as_f32();
+        let Some(heights) = measured_heights(&list) else {
+            return false;
+        };
+        if page < 1.0 {
+            return false;
+        }
+        let measures = Measures { page, line, gap };
+        let kinds = self.kinds(heights.len());
+        let blocks: Vec<Block> = heights
+            .iter()
+            .zip(kinds.iter())
+            .map(|(&height, &kind)| Block { height, kind })
+            .collect();
+        let remade = paging.measures != Some(measures) || paging.heights != heights;
+        if remade {
+            paging.rows.clear();
+        }
+        let seen = !remade
+            && self.landing.is_none()
+            && see_rows(paging, self.state.read(cx), &blocks, measures);
+        if !remade && !seen {
+            return false;
+        }
+        let before = (paging.page, paging.pages.len());
+        let shown_top = paging.pages.get(paging.page).map(|page| page.top);
+        let rows = &paging.rows;
+        paging.pages = pages::paginate(&blocks, measures, &|item| rows.get(&item));
+        paging.heights = heights;
+        paging.measures = Some(measures);
+        paging.page = match shown_top {
+            // Rows were seen: the ends of the pages moved by less than a
+            // row, and the reader stays on the page that starts nearest.
+            Some(top) if seen => pages::page_nearest(&paging.pages, top),
+            _ => paging.page_of_anchor(measures),
+        };
+        if seen {
+            paging.keep_anchor();
+        }
+        before != (paging.page, paging.pages.len())
+    }
+
+    /// The kind of each of the `items` blocks of the list, by its source.
     /// When the Kit and the owner do not agree on the blocks, each counts as
     /// a paragraph, and is divided only if its height is whole lines.
-    fn kinds(&self, items: usize) -> Vec<BlockKind> {
-        if !self.items.agree(items) {
-            return vec![BlockKind::Text; items];
+    fn kinds(&mut self, items: usize) -> Rc<[BlockKind]> {
+        if let Some(kinds) = self.kinds.as_ref().filter(|kinds| kinds.len() == items) {
+            return Rc::clone(kinds);
         }
-        let mut kinds: Vec<BlockKind> = self
-            .items
-            .starts()
-            .iter()
-            .map(|&start| {
-                self.shown
-                    .get(start as usize..)
-                    .map_or(BlockKind::Text, pages::kind_of)
-            })
-            .collect();
-        if self.items.has_list() {
-            // The list of footnotes.
-            kinds.push(BlockKind::Whole);
-        }
+        let kinds: Rc<[BlockKind]> = if self.items.agree(items) {
+            let shown = self.shown.as_ref();
+            let mut kinds: Vec<BlockKind> = self
+                .items
+                .spans(shown.len())
+                .map(|span| shown.get(span).map_or(BlockKind::Text, pages::kind_of))
+                .collect();
+            if self.items.has_list() {
+                // The list of footnotes.
+                kinds.push(BlockKind::Rows);
+            }
+            kinds.into()
+        } else {
+            vec![BlockKind::Text; items].into()
+        };
+        self.kinds = Some(Rc::clone(&kinds));
         kinds
     }
 
@@ -1215,51 +1230,6 @@ impl ChapterView {
         if let Some(direction) = paging.wheel.feed(travel, begins, now) {
             cx.emit(ChapterViewEvent::Turn(direction));
         }
-    }
-
-    /// A finger or a trackpad moved over the scrolling text. The text
-    /// scrolls as it always does; a swipe sideways also asks for another
-    /// chapter.
-    fn on_sideways(&mut self, event: &ScrollEvent, cx: &mut Context<'_, Self>) {
-        let ScrollDelta::Pixels(pixels) = event.delta else {
-            return;
-        };
-        let begins = event.touch_phase == TouchPhase::Started;
-        let now = cx.background_executor().now();
-        let swiped = self
-            .sideways
-            .feed(pixels.x.as_f32(), pixels.y.as_f32(), begins, now);
-        if let Some(side) = swiped {
-            // Swiped to the left, the text goes on, as a page of a book does.
-            let direction = match side {
-                Side::Left => Direction::Forward,
-                Side::Right => Direction::Back,
-            };
-            cx.emit(ChapterViewEvent::Chapter(direction));
-        }
-    }
-
-    /// Watches the wheel over a scrolling text for a sideways swipe, without
-    /// taking the event from the list, which scrolls with it. Its hitbox
-    /// blocks nothing; a swipe over something drawn over the text, such as a
-    /// notification, misses it and is not counted.
-    fn sideways_catcher(cx: &mut Context<'_, Self>) -> AnyElement {
-        let view = cx.entity().downgrade();
-        canvas(
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |_, hitbox, window, _| {
-                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture
-                        && hitbox.is_hovered_at(event.position, window)
-                    {
-                        view.update(cx, |view, cx| view.on_sideways(event, cx)).ok();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .inset_0()
-        .into_any_element()
     }
 
     /// The source of one image of the text.
@@ -1455,7 +1425,7 @@ impl Render for ChapterView {
             enlarge: self.on_enlarge.clone(),
         };
         let source: SourceOf = Arc::new(self.image_source(column, cx));
-        let extensions = self.extensions(stage, Arc::clone(&source));
+        let extensions = Self::extensions(stage, Arc::clone(&source));
         let style = self.page_style(tone, gap, (page, ink), window, cx);
         let mut view = TextView::new(&self.state)
             .style(style)
@@ -1490,15 +1460,14 @@ impl Render for ChapterView {
                 .relative()
                 .justify_center()
                 .child(div().h_full().w(px(column)).child(view))
-                .child(self.watch_scroll(cx))
-                .child(Self::sideways_catcher(cx));
+                .child(self.watch_scroll(cx));
         }
         let hints = (viewport - column) / 2.0 >= MARGIN_HINT;
         article
             .relative()
             .child(Self::wheel_catcher(cx))
             .child(Self::margin(Direction::Back, hints, ink, cx))
-            .child(self.sheet(view, column, window, cx))
+            .child(self.sheet(view, (column, page), window, cx))
             .child(Self::margin(Direction::Forward, hints, ink, cx))
     }
 }
@@ -1588,7 +1557,7 @@ impl ChapterView {
         }
     }
 
-    fn extensions(&self, stage: Stage, source: SourceOf) -> MarkdownExtensions {
+    fn extensions(stage: Stage, source: SourceOf) -> MarkdownExtensions {
         // The plugins read the table when the text is parsed, so the parser
         // is the same whatever the table holds: its revision never changes.
         let pictures = stage.enlarge.clone().map(|enlarge| BlockPictures {
@@ -1602,10 +1571,7 @@ impl ChapterView {
             Some(pictures) => extensions.plugin(pictures),
             None => extensions,
         };
-        extensions
-            .plugin(LineFigures(stage))
-            .plugin(tail::EndRoom(self.end_room))
-            .parser_revision(1)
+        extensions.plugin(LineFigures(stage)).parser_revision(1)
     }
 
     fn page_style(
@@ -1669,12 +1635,12 @@ impl ChapterView {
     fn sheet(
         &mut self,
         view: TextView,
-        column: f32,
+        (column, paper): (f32, Hsla),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let (shown, motion) = if Appearance::try_global(cx).is_some_and(|appearance| {
-            appearance.read(cx).settings().reading.flow == ReadingFlow::AnimatedPages
+            appearance.read(cx).settings().reading.page_turn == PageTurn::Slide
         }) {
             self.sample_turn(window, cx)
         } else {
@@ -1686,11 +1652,18 @@ impl ChapterView {
         };
         let list = self.state.read(cx).list_state().clone();
         let ready = self.landing.is_none();
-        let page = self
+        let paging = self
             .paging
             .as_ref()
-            .filter(|paging| paging.measures.is_some())
-            .and_then(|paging| paging.pages.get(shown).copied());
+            .filter(|paging| paging.measures.is_some());
+        let page = paging.and_then(|paging| paging.pages.get(shown).copied());
+        let last_page = paging.is_none_or(|paging| shown + 1 >= paging.pages.len());
+        // A page whose rows are being looked for waits a frame or two.
+        let waiting = paging.is_some_and(|paging| paging.unsettled < SETTLE_FRAMES)
+            && page.is_some_and(|page| !page.settled);
+        if waiting {
+            window.request_animation_frame();
+        }
         if let Some(page) = page {
             let top = ListOffset {
                 item_ix: page.item,
@@ -1725,17 +1698,38 @@ impl ChapterView {
             .left(motion.translation.x)
             .opacity(if visible { motion.opacity } else { 0.0 })
             .child(
+                // The page shows only its own lines. Its list is as tall as
+                // the sheet, so that while the page waits, the rows of the
+                // block after it are painted too and can be looked at: the
+                // Kit answers only for what showed. On the last page it is as
+                // tall as the page, since a list backfills a viewport taller
+                // than the remaining text with the page before.
                 div()
                     .size_full()
-                    // The list backfills a viewport taller than the remaining
-                    // text, pulling in the preceding page near chapter end.
-                    .when_some(page.filter(|page| page.extent > 0.0), |view, page| {
-                        view.h(px(page.extent))
-                    })
+                    .when_some(
+                        page.filter(|page| page.extent > 0.0 && (last_page || !waiting)),
+                        |clip, page| clip.h(px(page.extent)),
+                    )
                     .overflow_hidden()
-                    .child(view.w(px(column + SCROLLBAR_ROOM)).pr(px(SCROLLBAR_ROOM))),
+                    .child(
+                        div()
+                            .w_full()
+                            .h_full()
+                            .when_some(page.filter(|_| !last_page), |sheet, _| {
+                                sheet.h(self
+                                    .paging
+                                    .as_ref()
+                                    .map_or(px(0.0), |paging| paging.height.get()))
+                            })
+                            .child(view.w(px(column + SCROLLBAR_ROOM)).pr(px(SCROLLBAR_ROOM))),
+                    ),
             )
             .child(watch)
+            // The text under it is painted, so that its rows can be looked
+            // at, but not seen until its page is settled.
+            .when(waiting, |sheet| {
+                sheet.child(div().absolute().inset_0().bg(paper))
+            })
             .into_any_element()
     }
 

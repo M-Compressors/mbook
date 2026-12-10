@@ -125,7 +125,6 @@ fn write_reading_latency(world: &World, out: &Path) -> Result<()> {
         |settings| {
             settings.keep_controls = true;
             settings.text_size = 44.0;
-            settings.reading.flow = crate::entities::catalogue::ReadingFlow::Pages;
         },
     )?;
     stage.check_reading_faces()?;

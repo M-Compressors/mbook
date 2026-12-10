@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Changed
+
+- The reader shows a page at a time only; the scrolling layout and the
+  **Read one page at a time** setting are gone. Every way of moving turns one
+  page: a tap or a click at an edge, a swipe, a notch of the wheel, the keys
+  and the footer buttons. A sideways swipe no longer jumps to another
+  chapter; past the last page the next chapter opens, and Command+[ and
+  Command+], the contents and the slider still go to another chapter. A
+  stored scrolling layout opens in pages.
+
+### Fixed
+
+- A page of the reader no longer cuts through a line of a list, a table,
+  code or a quotation, nor through a picture or a formula that stands among
+  words: such a block ends a page between the rows the Kit drew, found from
+  its hit testing. A list or a table that does not fit under the text before
+  it fills the rest of that page instead of leaving it blank. A picture,
+  diagram or formula alone in its paragraph is still never divided.
+
 ## [v0.3.10](https://github.com/M-Compressors/mbook/releases/tag/v0.3.10) - 2026-12-08
 
 ### Changed

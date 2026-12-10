@@ -15,7 +15,7 @@ It has three screens:
 | Screen | What it does | Built on |
 | --- | --- | --- |
 | **Library** | Shows the books the application keeps, as covers | The catalogue; `BookReader::open` and `read_cover` |
-| **Reader** | Shows a reflowable chapter with scrolling or pagination | `BookReader`, read lazily |
+| **Reader** | Shows a reflowable chapter a page at a time | `BookReader`, read lazily |
 | **Editor** | Changes the metadata, chapters, landmarks and pictures of a book | `Book`, in memory |
 
 Opening a file that is not yet in the library adds it: an mbook file is

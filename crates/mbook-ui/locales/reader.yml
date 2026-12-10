@@ -119,9 +119,6 @@ reader:
   heavier_text:
     en: "Heavier text"
     ru: "Более жирный текст"
-  paged:
-    en: "Read one page at a time"
-    ru: "Читать по одной странице"
   animate_pages:
     en: "Animate page turns"
     ru: "Анимировать перелистывание"
@@ -146,12 +143,6 @@ reader:
   next_page:
     en: "Next page"
     ru: "Следующая страница"
-  scroll_back:
-    en: "Scroll back"
-    ru: "Прокрутить назад"
-  scroll_forward:
-    en: "Scroll forward"
-    ru: "Прокрутить вперёд"
   return_to_passage:
     en: "Return to previous passage"
     ru: "Вернуться к предыдущему месту"

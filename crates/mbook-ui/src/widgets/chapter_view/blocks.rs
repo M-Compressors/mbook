@@ -87,9 +87,12 @@ impl Items {
         Self::new(blocks.to_vec(), &Footnotes::default())
     }
 
-    /// Where each block shown in its place starts, by item.
-    pub(super) fn starts(&self) -> &[u32] {
-        &self.starts
+    /// The source of each block shown in its place, by item, in a text of
+    /// `len` bytes.
+    pub(super) fn spans(&self, len: usize) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.starts
+            .iter()
+            .map(move |&start| start as usize..self.end_of(start, len) as usize)
     }
 
     /// Whether the last item is the list of footnotes.
@@ -211,6 +214,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_item_has_the_source_of_its_block() {
+        let items = Items::plain(&[0, 10, 25]);
+        let spans: Vec<_> = items.spans(40).collect();
+        assert_eq!(spans, [0..10, 10..25, 25..40]);
+        assert_eq!(Items::default().spans(40).count(), 0);
+    }
+
+    #[test]
     fn a_block_starts_at_its_line() {
         let text = "# Title\n\nA paragraph\nof two lines.\n\n- one\n- two\n";
         let offset = |needle: &str| u32::try_from(text.find(needle).unwrap()).unwrap();
@@ -320,8 +331,9 @@ mod tests {
 
     #[test]
     fn a_footnote_definition_is_not_an_item_in_its_place_but_the_list_after_the_text_is() {
-        let (_, items, [first, _, _, last]) = with_a_footnote();
-        assert_eq!(items.starts(), [first, last]);
+        let (text, items, [first, _, _, last]) = with_a_footnote();
+        let starts: Vec<usize> = items.spans(text.len()).map(|span| span.start).collect();
+        assert_eq!(starts, [first as usize, last as usize]);
         assert!(items.has_list());
         assert!(items.agree(3));
         assert!(!items.agree(4));

@@ -83,11 +83,6 @@ impl Footnotes {
         }
     }
 
-    /// Whether the Kit draws a list of footnotes after the text.
-    pub(super) fn has_list(&self) -> bool {
-        !self.listed.is_empty()
-    }
-
     /// The references whose span holds `offset`, its ends included, with the
     /// start of the definition each leads to.
     pub(super) fn references_at(
@@ -214,7 +209,7 @@ mod tests {
             Footnotes::of("Plain [link](x.md) text.\n"),
             Footnotes::default()
         );
-        assert!(!Footnotes::default().has_list());
+        assert_eq!(Footnotes::default().listed, []);
     }
 
     #[test]
@@ -248,7 +243,7 @@ mod tests {
     #[test]
     fn definitions_without_references_make_no_list() {
         let notes = Footnotes::of("Text.\n\n[^alone]: Never referenced.\n");
-        assert!(!notes.has_list());
+        assert_eq!(notes.listed, []);
         assert_eq!(notes.taken.len(), 1);
     }
 
