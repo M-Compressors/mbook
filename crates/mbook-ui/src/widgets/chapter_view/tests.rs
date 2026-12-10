@@ -951,9 +951,8 @@ fn a_click_beside_a_paged_text_asks_for_a_page(cx: &mut TestAppContext) {
     assert_eq!(turns(&seen), vec![Direction::Forward, Direction::Back]);
 }
 
-#[gpui_kit::test]
-fn a_turn_is_drawn_in_two_steps_when_motion_is_allowed(cx: &mut TestAppContext) {
-    let started = paged_with(cx, &long_chapter(12));
+/// Allows motion and turns pages with it.
+fn with_page_motion(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_reduce_motion(false);
         Appearance::global(cx).update(cx, |appearance, cx| {
@@ -963,28 +962,134 @@ fn a_turn_is_drawn_in_two_steps_when_motion_is_allowed(cx: &mut TestAppContext) 
             );
         });
     });
-    started
-        .view
-        .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
-    // The page is turned at once; the one before it is drawn while it leaves.
-    assert_eq!(page_number(&started, cx).0, 2);
-    let leaving = |cx: &mut TestAppContext| {
+}
+
+/// Where the list of a view of a text starts.
+fn list_top(state: &Entity<TextViewState>, cx: &mut TestAppContext) -> (usize, f32) {
+    state.read_with(cx, |state, _| {
+        let top = state.list_state().logical_scroll_top();
+        (top.item_ix, top.offset_in_item.as_f32())
+    })
+}
+
+/// The ghost of a paged view.
+fn ghost_of(started: &Started, cx: &mut TestAppContext) -> Entity<TextViewState> {
+    started.view.read_with(cx, |view, _| {
+        view.ghost
+            .as_ref()
+            .map(|ghost| ghost.state.clone())
+            .unwrap()
+    })
+}
+
+/// Draws frames until the ghost has laid its text out.
+fn warm_ghost(started: &Started, cx: &mut TestAppContext) {
+    for _ in 0..WARM_FRAMES {
+        cx.run_until_parked();
         testing::frame(cx, started.window, |_, _| ());
-        started.view.read_with(cx, |view, cx| {
-            let top = view.state.read(cx).list_state().logical_scroll_top();
-            (top.item_ix, top.offset_in_item.as_f32())
-        })
-    };
-    assert_eq!(leaving(cx), (0, 0.0));
-    cx.executor().advance_clock(LEAVE + ARRIVE + LEAVE);
-    let arrived = leaving(cx);
-    assert_ne!(arrived, (0, 0.0));
-    testing::frame(cx, started.window, |_, _| ());
+    }
     assert!(
         started
             .view
-            .read_with(cx, |view, _| view.paging.as_ref().unwrap().turn.is_none())
+            .read_with(cx, |view, _| view.ghost.as_ref().unwrap().ready)
     );
+}
+
+fn turn_of(started: &Started, cx: &mut TestAppContext) -> Option<Way> {
+    started.view.read_with(cx, |view, _| {
+        view.paging.as_ref().unwrap().turn.map(|turn| turn.way)
+    })
+}
+
+#[gpui_kit::test]
+fn a_turned_page_is_drawn_by_the_ghost_while_it_leaves(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    let first = list_top(
+        &started.view.read_with(cx, |view, _| view.state.clone()),
+        cx,
+    );
+    started
+        .view
+        .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
+    testing::frame(cx, started.window, |_, _| ());
+    // The view shows the next page at once; the ghost, the page it left.
+    assert_eq!(page_number(&started, cx).0, 2);
+    assert_eq!(turn_of(&started, cx), Some(Way::Turn(Direction::Forward)));
+    assert_eq!(list_top(&ghost_of(&started, cx), cx), first);
+    assert_ne!(
+        list_top(
+            &started.view.read_with(cx, |view, _| view.state.clone()),
+            cx
+        ),
+        first
+    );
+    // Part way, the ghost is still drawn, lifted and casting its shadow.
+    cx.executor().advance_clock(turn::TURN / 3);
+    testing::frame(cx, started.window, |_, _| ());
+    assert_eq!(turn_of(&started, cx), Some(Way::Turn(Direction::Forward)));
+    cx.executor().advance_clock(turn::TURN * 2);
+    testing::frame(cx, started.window, |_, _| ());
+    testing::frame(cx, started.window, |_, _| ());
+    assert_eq!(turn_of(&started, cx), None);
+}
+
+#[gpui_kit::test]
+fn a_page_turned_back_leaves_the_page_it_was_turned_from(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    started
+        .view
+        .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
+    // Before the ghost is ready, the page is turned at once.
+    assert_eq!(turn_of(&started, cx), None);
+    warm_ghost(&started, cx);
+    let second = list_top(
+        &started.view.read_with(cx, |view, _| view.state.clone()),
+        cx,
+    );
+    started
+        .view
+        .update(cx, |view, cx| view.turn_page(Direction::Back, cx));
+    testing::frame(cx, started.window, |_, _| ());
+    assert_eq!(page_number(&started, cx).0, 1);
+    assert_eq!(turn_of(&started, cx), Some(Way::Turn(Direction::Back)));
+    assert_eq!(list_top(&ghost_of(&started, cx), cx), second);
+}
+
+#[gpui_kit::test]
+fn the_page_of_the_chapter_before_leaves_when_the_next_one_is_shown(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    let fed = started.view.read_with(cx, |view, _| view.fed);
+    started.view.update(cx, |view, cx| {
+        view.set_chapter(&long_chapter(6), Vec::new(), cx);
+    });
+    settle(&started, cx);
+    let turn = turn_of(&started, cx);
+    // The ghost keeps the text before, until the new one is shown.
+    let (held, now) = started
+        .view
+        .read_with(cx, |view, _| (view.ghost.as_ref().unwrap().fed, view.fed));
+    assert_ne!(now, fed);
+    assert_eq!(turn, Some(Way::Turn(Direction::Forward)));
+    assert_eq!(held, Some(fed));
+}
+
+#[gpui_kit::test]
+fn without_motion_a_page_is_turned_at_once(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    started
+        .view
+        .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
+    testing::frame(cx, started.window, |_, _| ());
+    assert_eq!(turn_of(&started, cx), None);
+    assert_eq!(page_number(&started, cx).0, 2);
 }
 
 /// The sources of a formula and of a diagram, by the destinations a text
@@ -1597,4 +1702,62 @@ fn a_text_whose_blocks_the_kit_counts_otherwise_is_still_divided_into_pages(
     let (page, count) = page_number(&started, cx);
     assert_eq!(page, 1);
     assert!(count > 3, "{count}");
+}
+
+#[gpui_kit::test]
+fn the_end_of_the_chapter_before_is_laid_down_over_the_page_left(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    started.view.update(cx, |view, cx| {
+        view.set_chapter(&long_chapter(6), Vec::new(), cx);
+        view.reveal_end(cx);
+    });
+    settle(&started, cx);
+    assert_eq!(turn_of(&started, cx), Some(Way::Turn(Direction::Back)));
+}
+
+#[gpui_kit::test]
+fn a_place_in_another_chapter_fades_in_over_the_page_left(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    started.view.update(cx, |view, cx| {
+        view.set_chapter(&long_chapter(6), Vec::new(), cx);
+        view.reveal(400, cx);
+    });
+    settle(&started, cx);
+    assert_eq!(turn_of(&started, cx), Some(Way::Jump));
+}
+
+#[gpui_kit::test]
+fn pages_turned_with_motion_still_end_between_rows(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &listed_chapter(40));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    every_page(&started, cx, |page, cx| {
+        assert_eq!(rows_cut_by_the_page(&started, cx), [], "page {page}");
+        // The ghost lays the text out again before the next turn.
+        warm_ghost(&started, cx);
+    });
+}
+
+#[gpui_kit::test]
+fn the_ghost_lays_its_text_out_again_when_the_window_changes(cx: &mut TestAppContext) {
+    let started = paged_with(cx, &long_chapter(12));
+    with_page_motion(cx);
+    warm_ghost(&started, cx);
+    cx.simulate_window_resize(
+        started.window,
+        gpui_kit::size(gpui_kit::px(600.0), gpui_kit::px(400.0)),
+    );
+    settle(&started, cx);
+    warm_ghost(&started, cx);
+    let (ghost, main) = started.view.read_with(cx, |view, cx| {
+        (
+            measured_heights(view.ghost.as_ref().unwrap().state.read(cx).list_state()),
+            view.paging.as_ref().unwrap().heights.clone(),
+        )
+    });
+    assert_eq!(ghost, Some(main));
 }

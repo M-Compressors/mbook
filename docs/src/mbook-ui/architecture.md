@@ -406,10 +406,33 @@ An open book is an entity with two parts.
   with `read_resolve` on the background when the link is followed.
 - Turning past the last page opens the first page of the next chapter.
   Turning back from the first page opens the last page of the previous
-  chapter. Page turns take effect immediately by default. The optional
-  slide is subject to the reduced-motion setting. The setting is stored
-  in the row that once held the layout, `reading_flow`; a stored `scroll`
-  reads as pages turned at once.
+  chapter. Page turns take effect immediately by default. The setting is
+  stored in the row that once held the layout, `reading_flow`; a stored
+  `scroll` reads as pages turned at once.
+- **Page-turn animation** draws two pages at once (`turn.rs`). The list of
+  the Kit shows one place of its text, so a second `TextViewState`, the
+  ghost, holds the same text and draws the page that leaves, while the
+  view already shows the page turned to, where it is laid out, divided
+  between rows and hit tested as any page is. Each page lies on a leaf of
+  paper as wide as the text and its margins:
+  - a turn forward lifts the leaf that was shown off to the left, over the
+    next page; a turn back lays the previous page down again from the
+    left. The moving leaf casts a shadow on its right edge, strongest half
+    way. The curve starts fast and lands slowly over 380 ms;
+  - opening the neighbouring chapter is a turn as well; a jump by the
+    contents, a link or the slider fades the page that was shown into the
+    other over 220 ms; a text shown with no page before it fades in.
+  A turn waits, with the ghost over the page, until the page turned to is
+  laid out and settled, so a page never shows half made: the clock of the
+  Kit starts at the first sample, which is taken only then.
+- The ghost is drawn only during a turn and, for a few frames after a new
+  text or a change of the window, unseen, so that the Kit parses and lays
+  out its text before the first turn. It is ready when its blocks are as
+  tall as those of the view; until then a page turns at once. The text it
+  draws during a turn into another chapter is still the one before. The
+  ghost has no selection, no search highlight and no link handler. GPUI
+  has no way to hide a subtree from assistive technology, so during a turn
+  the text is exposed twice for up to 380 ms.
 - Editing a book closes its source first, so that the file can be replaced
   on every platform; the reader reopens the book afterwards.
 

@@ -11,6 +11,13 @@
   chapter; past the last page the next chapter opens, and Command+[ and
   Command+], the contents and the slider still go to another chapter. A
   stored scrolling layout opens in pages.
+- **Page-turn animation** lifts the page off as a leaf of paper, over the
+  next one, with its shadow on the edge, and lays the page before it down
+  again from the left; it no longer fades one page out before the next
+  slides in. Turning into a neighbouring chapter is a turn too; a jump by
+  the contents, a link or the slider fades one page into the other. A
+  turn waits until the page turned to is laid out, so it never shows half
+  made.
 
 ### Fixed
 

@@ -56,6 +56,9 @@ pub(super) struct Stage {
     shell: Entity<Shell>,
     roots: Roots,
     keys: Vec<BookKey>,
+    /// Whether the clock of the application is stopped, so that a motion is
+    /// drawn where it stands.
+    stopped: bool,
     /// Keeps the copy of the library until the stage is dropped.
     _dir: TempDir,
 }
@@ -127,6 +130,7 @@ impl Stage {
             shell,
             roots,
             keys: world.keys().to_vec(),
+            stopped: false,
             _dir: dir,
         };
         for _ in 0..40 {
@@ -177,10 +181,26 @@ impl Stage {
     pub(super) fn settle(&mut self) -> Result<()> {
         for _ in 0..6 {
             self.await_pool()?;
-            self.cx.advance_clock(Duration::from_millis(30));
+            if !self.stopped {
+                self.cx.advance_clock(Duration::from_millis(30));
+            }
             self.with_window(TestWindowExt::render_frame)?;
         }
         Ok(())
+    }
+
+    /// Clicks the element with this id, lets `time` pass and stops the
+    /// clock, so that what the click set in motion is drawn there.
+    pub(super) fn click_and_stop(&mut self, id: &'static str, time: Duration) -> Result<()> {
+        let at = self.centre_of(id)?;
+        self.with_window(|window, cx| {
+            window.pointer_down(at, MouseButton::Left, cx);
+            window.pointer_up(at, MouseButton::Left, cx);
+        })?;
+        self.stopped = true;
+        self.settle()?;
+        self.cx.advance_clock(time);
+        self.settle()
     }
 
     /// Runs the background until the pool of `compute` has ended every work

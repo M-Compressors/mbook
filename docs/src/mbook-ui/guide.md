@@ -323,7 +323,7 @@ screen on a compact one.
 | Wide-window column | 45 to 80 zero-glyph advances | 60 |
 | Paragraph gap | 0 to 2 em | 0.7 em |
 | Heavier text | 400 or 500 where the family supplies it | 400 |
-| Page-turn animation | Off or on, subject to reduced motion | Off |
+| Page-turn animation | Off, or a page lifted off as a leaf of paper; subject to reduced motion | Off |
 | Reading progress | Visible or hidden | Visible |
 | Language | System language, English, Русский | System language |
 | Size of the interface | 100% to 200% | 100% |

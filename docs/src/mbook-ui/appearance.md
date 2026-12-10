@@ -42,7 +42,9 @@ has been read.
   `crates/mbook-ui/assets/icon.svg`, drawn once and rendered to the PNG the
   bundle and the Windows executable take.
 - **Motion** answers an action: a screen is pushed, a sheet rises, the
-  controls of the reader fade and page turns slide and fade. The system
+  controls of the reader fade and, when the setting asks for it, a page
+  is lifted off as a leaf of paper and a jump fades one page into
+  another. The system
   setting that reduces motion turns the transitions off.
 
 ## Appearance

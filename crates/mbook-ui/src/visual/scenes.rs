@@ -48,6 +48,11 @@ fn keep_controls(settings: &mut Settings) {
     settings.keep_controls = true;
 }
 
+fn turning_pages(settings: &mut Settings) {
+    keep_controls(settings);
+    settings.reading.page_turn = crate::entities::catalogue::PageTurn::Slide;
+}
+
 fn large_text(settings: &mut Settings) {
     keep_controls(settings);
     settings.text_size = 44.0;
@@ -66,6 +71,7 @@ const fn shot(name: &'static str, library: Library, run: fn(&mut Stage) -> Resul
 /// Every shot. The files are named so that they sort by screen.
 pub(super) fn all() -> Vec<Shot> {
     let mut shots = other_shots();
+    shots.extend(turn_shots());
     shots.extend(agent_shots());
     shots.extend(editor_shots());
     shots
@@ -180,6 +186,29 @@ fn agent_shots() -> Vec<Shot> {
             ..shot("09e-agent-confirmation", Library::Books, |stage| {
                 stage.with_app(crate::app::agent::show_confirmation);
                 stage.settle()
+            })
+        },
+    ]
+}
+
+/// The shots of a page of the reader half way through its turn.
+fn turn_shots() -> Vec<Shot> {
+    vec![
+        Shot {
+            settings: turning_pages,
+            calm: false,
+            ..shot("05g-reader-page-lifted", Library::Books, |stage| {
+                turn_halfway(stage, "next-page")
+            })
+        },
+        Shot {
+            settings: turning_pages,
+            calm: false,
+            ..shot("05h-reader-page-laid-back", Library::Books, |stage| {
+                open_reader(stage)?;
+                stage.click("next-page")?;
+                stage.wait(Duration::from_secs(1))?;
+                turn_halfway(stage, "previous-page")
             })
         },
     ]
@@ -361,6 +390,17 @@ fn ask(stage: &mut Stage, event: LibraryEvent) -> Result<()> {
 fn open_reader(stage: &mut Stage) -> Result<()> {
     let key = book(stage, 0)?;
     ask(stage, LibraryEvent::Open(key))
+}
+
+/// Opens the reader, if it is not open, and stops a turn of a page by the
+/// button `id` about half way.
+fn turn_halfway(stage: &mut Stage, id: &'static str) -> Result<()> {
+    if !stage.has(id)? {
+        open_reader(stage)?;
+    }
+    // The ghost lays its text out before it can draw a leaving page.
+    stage.wait(Duration::from_millis(500))?;
+    stage.click_and_stop(id, Duration::from_millis(120))
 }
 
 fn reader_next_page(stage: &mut Stage) -> Result<()> {

@@ -15,9 +15,9 @@
 //!   the hit testing of the Kit once the block is painted: a page that ends
 //!   in such a block waits under a sheet of paper, with the whole sheet
 //!   painted, for a frame until its rows are seen. The page shows only its
-//!   own lines and leaves the rest of the sheet blank. The page may slide as
-//!   it is turned, with the motion of the Kit: out towards where it came from
-//!   while the next one slides in.
+//!   own lines and leaves the rest of the sheet blank. With motion, the page
+//!   that leaves is drawn by a second view of the text over or under the
+//!   page turned to, as a leaf of paper (`turn.rs`).
 //!
 //! # What the Kit does and does not give
 //!
@@ -59,6 +59,7 @@ mod notes;
 mod pages;
 #[cfg(test)]
 mod tests;
+mod turn;
 mod wheel;
 
 use std::cell::Cell;
@@ -66,19 +67,18 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::base::animation::ease_in_cubic;
-use gpui_kit::base::motion::{MotionTransform, Sequence, Transition};
+use gpui_kit::base::animation::{cubic_bezier, ease_out_cubic};
+use gpui_kit::base::motion::{Sequence, Transition};
 use gpui_kit::base::text::{
     CaretAffinity, MarkdownExtensions, RangeHighlight, TextView, TextViewState, TextViewStyle,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, DispatchPhase, ElementId, Entity,
-    EventEmitter, FontWeight, HitboxBehavior, Hsla, ImageCacheError, ImageSource,
+    AnyElement, App, AppContext as _, BoxShadow, ClickEvent, Context, DispatchPhase, ElementId,
+    Entity, EventEmitter, FontWeight, HitboxBehavior, Hsla, ImageCacheError, ImageSource,
     InteractiveElement as _, IntoElement, ListOffset, ListState, MouseButton, MouseDownEvent,
     MouseUpEvent, ParentElement as _, Pixels, Point, Render, RenderImage, Role, ScrollDelta,
     ScrollEvent, SharedString, SharedUri, StatefulInteractiveElement as _, Styled as _,
@@ -91,6 +91,7 @@ use self::enlarge::{BlockPictures, SourceOf};
 use self::figures::{BlockFigures, LineFigures, Stage, Table};
 use self::notes::Footnotes;
 use self::pages::{Block, BlockKind, Measures, Page, Rows};
+use self::turn::{Layers, Leaf, Progress, Way};
 use self::wheel::{Travel, Wheel};
 use crate::entities::catalogue::{PageTurn, Settings};
 use crate::entities::figure::{FigureSources, Figures, Palette};
@@ -103,12 +104,11 @@ pub(crate) use enlarge::{EnlargeHandler, Enlarged};
 pub(crate) use figures::fitted;
 pub(crate) use layout::picture_size;
 
-/// How far a page slides while it is turned, in pixels.
-const SLIDE: f32 = 28.0;
-/// How long a page takes to leave.
-const LEAVE: Duration = Duration::from_millis(90);
-/// How long a page takes to arrive.
-const ARRIVE: Duration = Duration::from_millis(220);
+/// How dark the shadow a lifted leaf casts is at its strongest, on a light
+/// page and on a dark one.
+const SHADOW: (f32, f32) = (0.22, 0.6);
+/// How many frames the ghost is drawn unseen, at most, to lay its text out.
+const WARM_FRAMES: u32 = 8;
 /// The room beside the text the Kit draws its scroll bar in, which a paged
 /// text does not show: the bar is laid out there and cut off.
 const SCROLLBAR_ROOM: f32 = 24.0;
@@ -169,14 +169,78 @@ pub(crate) enum ChapterViewEvent {
     Turn(Direction),
 }
 
-/// The turn of a page that is being drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The change of page that is being drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Turn {
-    /// The page that leaves; `None` when a page only arrives.
-    from: Option<usize>,
-    direction: Direction,
+    way: Way,
+    /// The page that leaves, drawn by the ghost; `None` when the text
+    /// appears with no page before it.
+    leaving: Option<Shown>,
     /// Tells this turn from the one before it, for the motion of the Kit.
     id: u64,
+}
+
+/// A second view of the text of a paged view, which draws the page that
+/// leaves while another is turned to (`turn.rs`). At rest it is not drawn,
+/// except for a few frames, unseen, to lay out a text it was given.
+struct Ghost {
+    state: Entity<TextViewState>,
+    /// The text of the view it holds, by [`ChapterView::fed`].
+    fed: Option<u64>,
+    /// Whether its blocks are laid out as tall as `heights`.
+    ready: bool,
+    /// The heights of the blocks of the view when the ghost was found ready.
+    heights: Vec<f32>,
+    /// The page it draws: the one the view showed last, at rest.
+    page: Option<Shown>,
+    /// Frames it was drawn unseen for the text it holds.
+    warming: u32,
+}
+
+/// A page as it was shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shown {
+    page: Page,
+    /// Whether it was the last page of its text.
+    last: bool,
+}
+
+/// What the ghost draws in a frame.
+#[derive(Debug, Clone, Copy)]
+enum GhostDraw {
+    None,
+    /// Its text, unseen, so that the Kit lays it out.
+    Unseen,
+    /// A page that leaves.
+    Page(Shown),
+}
+
+/// What a frame of a paged text draws.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    /// The page that is shown.
+    page: Option<Page>,
+    last_page: bool,
+    /// Whether the page waits for the rows of its blocks.
+    waiting: bool,
+    /// Whether the text is laid out and the page can be seen.
+    visible: bool,
+    layers: Layers,
+    ghost: GhostDraw,
+}
+
+impl Frame {
+    /// A frame of a text that is not divided into pages yet.
+    fn unmade() -> Self {
+        Self {
+            page: None,
+            last_page: true,
+            waiting: false,
+            visible: false,
+            layers: turn::layers(None, 1.0, false, 0.0),
+            ghost: GhostDraw::None,
+        }
+    }
 }
 
 /// The pages of a text that is shown a page at a time.
@@ -271,6 +335,14 @@ pub(crate) struct ChapterView {
     generation: u64,
     /// `Some` when the text is shown a page at a time.
     paging: Option<Paging>,
+    /// Draws the page that leaves while a paged text is turned.
+    ghost: Option<Ghost>,
+    /// Counts the texts handed to the Kit.
+    fed: u64,
+    /// The text last handed to the Kit.
+    fed_text: SharedString,
+    /// How wide the text and its margins were laid out.
+    stage: Rc<Cell<f32>>,
     /// Only a geometry change invalidates measured text.
     geometry: Option<Geometry>,
     search: Option<Range<usize>>,
@@ -318,6 +390,18 @@ impl Paging {
             0.0
         };
         self.anchor = (page.item, part);
+    }
+}
+
+/// Scrolls `list` to the top of `page`, unless it is there.
+fn show_page(list: &ListState, page: Page) {
+    let top = ListOffset {
+        item_ix: page.item,
+        offset_in_item: px(page.offset),
+    };
+    let at = list.logical_scroll_top();
+    if at.item_ix != top.item_ix || at.offset_in_item != top.offset_in_item {
+        list.scroll_to(top);
     }
 }
 
@@ -423,6 +507,18 @@ impl ChapterView {
         if let Some(appearance) = Appearance::try_global(cx) {
             subscriptions.push(cx.observe(&appearance, |_, _, cx| cx.notify()));
         }
+        let ghost = paging.is_some().then(|| {
+            let state = cx.new(|cx| TextViewState::markdown("", cx));
+            subscriptions.push(cx.observe(&state, |_, _, cx| cx.notify()));
+            Ghost {
+                state,
+                fed: None,
+                ready: false,
+                heights: Vec::new(),
+                page: None,
+                warming: 0,
+            }
+        });
         Self {
             state,
             text: SharedString::default(),
@@ -451,6 +547,10 @@ impl ChapterView {
             laid_out: false,
             generation: 0,
             paging,
+            ghost,
+            fed: 0,
+            fed_text: SharedString::default(),
+            stage: Rc::default(),
             geometry: None,
             search: None,
             applied_search: None,
@@ -834,6 +934,8 @@ impl ChapterView {
         };
         self.state
             .update(cx, |state, cx| state.set_text(&shown, cx));
+        self.fed += 1;
+        self.fed_text = shown;
     }
 
     /// Draws the figures of the text in the colours of the page, unless they
@@ -882,6 +984,8 @@ impl ChapterView {
             state.set_text("", cx);
             state.set_text(&shown, cx);
         });
+        self.fed += 1;
+        self.fed_text = shown;
         if waited {
             // The text was never shown: the place it waits for stands.
             if self.landing.is_none() {
@@ -1026,16 +1130,25 @@ impl ChapterView {
             paging.keep_anchor();
         }
         if !paging.arrived {
-            // The text is shown for the first time: it slides in from the
-            // side it was reached from.
+            // The text is shown for the first time. The page of the text
+            // before it gives way: turned over at the start or the end of a
+            // neighbouring chapter, faded into any other place.
             paging.arrived = true;
             paging.turns += 1;
+            let leaving = self
+                .ghost
+                .as_ref()
+                .filter(|ghost| ghost.ready)
+                .and_then(|ghost| ghost.page);
+            let way = match landing {
+                _ if leaving.is_none() => Way::Appear,
+                Landing::Start => Way::Turn(Direction::Forward),
+                Landing::End => Way::Turn(Direction::Back),
+                Landing::Offset(_) => Way::Jump,
+            };
             paging.turn = Some(Turn {
-                from: None,
-                direction: match landing {
-                    Landing::End => Direction::Back,
-                    Landing::Start | Landing::Offset(_) => Direction::Forward,
-                },
+                way,
+                leaving,
                 id: paging.turns,
             });
         }
@@ -1061,11 +1174,17 @@ impl ChapterView {
             return;
         }
         paging.turns += 1;
-        paging.turn = Some(Turn {
-            // A turn that follows one still being drawn does not wait for a
-            // page to leave: a held key shows page after page.
-            from: paging.turn.is_none().then_some(paging.page),
-            direction,
+        // The ghost draws the page that is shown while it leaves, when it
+        // holds this text laid out; otherwise the page changes at once.
+        let shown = paging.pages.get(paging.page).copied();
+        let last = paging.page + 1 >= paging.pages.len();
+        let ready = self
+            .ghost
+            .as_ref()
+            .is_some_and(|ghost| ghost.fed == Some(self.fed) && ghost.ready);
+        paging.turn = shown.filter(|_| ready).map(|page| Turn {
+            way: Way::Turn(direction),
+            leaving: Some(Shown { page, last }),
             id: paging.turns,
         });
         paging.page = target;
@@ -1175,42 +1294,104 @@ impl ChapterView {
         kinds
     }
 
-    /// The page to draw in this frame and how it is moved: the page that is
-    /// shown, or the one that leaves while a turn has just begun.
-    fn sample_turn(&mut self, window: &mut Window, cx: &mut App) -> (usize, MotionTransform) {
-        let rest = MotionTransform::identity();
-        let Some(paging) = &mut self.paging else {
-            return (0, rest);
+    /// What this frame of a paged text draws: the page that is shown, how
+    /// far the change to it has gone, and what the ghost draws.
+    fn frame(&mut self, column: f32, window: &mut Window, cx: &mut Context<'_, Self>) -> Frame {
+        let slide = Appearance::try_global(cx).is_some_and(|appearance| {
+            appearance.read(cx).settings().reading.page_turn == PageTurn::Slide
+        });
+        let ready = self.landing.is_none();
+        let width = self.stage.get().max(column);
+        let Some(paging) = self
+            .paging
+            .as_mut()
+            .filter(|paging| paging.measures.is_some())
+        else {
+            return Frame::unmade();
         };
-        let Some(turn) = paging.turn else {
-            return (paging.page, rest);
-        };
-        let slide = match turn.direction {
-            Direction::Forward => SLIDE,
-            Direction::Back => -SLIDE,
-        };
-        let aside = |x: f32| MotionTransform {
-            translation: point(px(x), px(0.0)),
-            opacity: 0.0,
-            ..rest
-        };
-        let id = ElementId::NamedInteger("page-turn".into(), turn.id);
-        let arrive = Transition::new(ARRIVE);
-        let sequence = match turn.from {
-            Some(_) => Sequence::new(id, rest)
-                .with_step(aside(-slide), Transition::new(LEAVE).ease(ease_in_cubic))
-                .with_step(aside(slide), Transition::new(Duration::ZERO))
-                .with_step(rest, arrive),
-            None => Sequence::new(id, aside(slide)).with_step(rest, arrive),
-        };
-        let sample = sequence.sample(window, cx);
-        let leaving = turn
-            .from
-            .filter(|_| sample.step() == 0 && !sample.is_finished());
-        if sample.is_finished() {
+        if !slide {
             paging.turn = None;
         }
-        (leaving.unwrap_or(paging.page), *sample.value())
+        let page = paging.pages.get(paging.page).copied();
+        let last_page = paging.page + 1 >= paging.pages.len();
+        // A page whose rows are being looked for waits a frame or two.
+        let waiting = paging.unsettled < SETTLE_FRAMES && page.is_some_and(|page| !page.settled);
+        if waiting {
+            window.request_animation_frame();
+        }
+        let visible = ready && page.is_some();
+        // A change waits for its page, which is laid out under the ghost.
+        let held = !visible || waiting;
+        let (mut way, mut progress, mut leaving) = (None, 1.0, None);
+        if let Some(turn) = paging.turn {
+            if held {
+                (way, progress, leaving) = (Some(turn.way), 0.0, turn.leaving);
+            } else {
+                let transition = Transition::new(turn.way.duration());
+                let transition = match turn.way {
+                    // Quick to lift, slow to land, as a leaf of paper.
+                    Way::Turn(_) => transition.ease(cubic_bezier(0.2, 0.75, 0.25, 1.0)),
+                    Way::Jump | Way::Appear => transition.ease(ease_out_cubic),
+                };
+                let id = ElementId::NamedInteger("page-turn".into(), turn.id);
+                let sample = Sequence::new(id, Progress(0.0))
+                    .with_step(Progress(1.0), transition)
+                    .sample(window, cx);
+                if sample.is_finished() {
+                    paging.turn = None;
+                } else {
+                    (way, progress, leaving) = (Some(turn.way), sample.value().0, turn.leaving);
+                }
+            }
+        }
+        let layers = turn::layers(way, progress, held, width);
+        let ghost = match (&mut self.ghost, way, leaving) {
+            (Some(_), _, Some(shown)) => GhostDraw::Page(shown),
+            (Some(ghost), None, None) if slide && !held => {
+                // At rest the ghost takes the text and the page that are
+                // shown, and lays the text out unseen when it is new to it.
+                let text = self.fed_text.clone();
+                if ghost.fed != Some(self.fed) {
+                    ghost
+                        .state
+                        .update(cx, |state, cx| state.set_text(&text, cx));
+                    (ghost.fed, ghost.ready, ghost.warming) = (Some(self.fed), false, 0);
+                }
+                ghost.page = page.map(|page| Shown {
+                    page,
+                    last: last_page,
+                });
+                if ghost.ready && ghost.heights != paging.heights {
+                    (ghost.ready, ghost.warming) = (false, 0);
+                }
+                if !ghost.ready
+                    && measured_heights(ghost.state.read(cx).list_state())
+                        .is_some_and(|heights| heights == paging.heights)
+                {
+                    ghost.ready = true;
+                    ghost.heights.clone_from(&paging.heights);
+                }
+                // The Kit parses the text on the background, and lets the
+                // view know when it is done.
+                let parsed = ghost.state.read(cx).rendered_text().source() == text.as_ref();
+                if ghost.ready || !parsed || ghost.warming >= WARM_FRAMES {
+                    GhostDraw::None
+                } else {
+                    ghost.warming += 1;
+                    window.request_animation_frame();
+                    GhostDraw::Unseen
+                }
+            }
+            _ => GhostDraw::None,
+        };
+        Frame {
+            page,
+            last_page,
+            waiting,
+            visible,
+            layers,
+            ghost,
+        }
     }
 
     /// The wheel moved over a paged text: it does not scroll, it asks for a
@@ -1427,24 +1608,27 @@ impl Render for ChapterView {
         let source: SourceOf = Arc::new(self.image_source(column, cx));
         let extensions = Self::extensions(stage, Arc::clone(&source));
         let style = self.page_style(tone, gap, (page, ink), window, cx);
-        let mut view = TextView::new(&self.state)
-            .style(style)
-            .scrollable(true)
-            .selectable(true)
-            .markdown_extensions(extensions)
-            .image_source(move |uri| source(uri))
-            .text_size(px(settings.text_size))
-            .line_height(relative(settings.line_height))
-            .font_family(font)
-            .font_weight(weight)
-            .text_color(ink);
-        if let Some(follow) = self.link_follower() {
-            view = view.on_link_click(move |destination, event, window, cx| {
-                if followed(event) {
-                    follow(destination, window, cx);
-                }
-            });
-        }
+        let frame = self.frame(column, window, cx);
+        // The ghost is drawn as the text is, so that its blocks are as tall.
+        let text_view = |state: &Entity<TextViewState>| {
+            let source = Arc::clone(&source);
+            TextView::new(state)
+                .style(style.clone())
+                .scrollable(true)
+                .markdown_extensions(extensions.clone())
+                .image_source(move |uri| source(uri))
+                .text_size(px(settings.text_size))
+                .line_height(relative(settings.line_height))
+                .font_family(font.clone())
+                .font_weight(weight)
+                .text_color(ink)
+        };
+        let ghost_view = self
+            .ghost
+            .as_ref()
+            .filter(|_| !matches!(frame.ghost, GhostDraw::None))
+            .map(|ghost| text_view(&ghost.state));
+        let view = self.following_links(text_view(&self.state).selectable(true));
         let article = div()
             .id("chapter-text")
             .role(Role::Article)
@@ -1465,9 +1649,12 @@ impl Render for ChapterView {
         let hints = (viewport - column) / 2.0 >= MARGIN_HINT;
         article
             .relative()
+            // A leaf that is lifted off goes out of the stage.
+            .overflow_hidden()
+            .child(self.measure_stage())
             .child(Self::wheel_catcher(cx))
             .child(Self::margin(Direction::Back, hints, ink, cx))
-            .child(self.sheet(view, (column, page), window, cx))
+            .child(self.sheet((view, ghost_view), frame, (column, page), cx))
             .child(Self::margin(Direction::Forward, hints, ink, cx))
     }
 }
@@ -1631,50 +1818,29 @@ impl ChapterView {
         .size_0()
     }
 
-    /// Shows one page at the top of a sheet of the available height.
+    /// Shows one page at the top of a sheet of the available height, and
+    /// the page that leaves while the page is turned.
     fn sheet(
         &mut self,
-        view: TextView,
+        (view, ghost_view): (TextView, Option<TextView>),
+        frame: Frame,
         (column, paper): (f32, Hsla),
-        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let (shown, motion) = if Appearance::try_global(cx).is_some_and(|appearance| {
-            appearance.read(cx).settings().reading.page_turn == PageTurn::Slide
-        }) {
-            self.sample_turn(window, cx)
-        } else {
-            let shown = self.paging.as_mut().map_or(0, |paging| {
-                paging.turn = None;
-                paging.page
-            });
-            (shown, MotionTransform::default())
-        };
+        let Frame {
+            page,
+            last_page,
+            waiting,
+            visible,
+            layers,
+            ghost,
+        } = frame;
         let list = self.state.read(cx).list_state().clone();
-        let ready = self.landing.is_none();
-        let paging = self
-            .paging
-            .as_ref()
-            .filter(|paging| paging.measures.is_some());
-        let page = paging.and_then(|paging| paging.pages.get(shown).copied());
-        let last_page = paging.is_none_or(|paging| shown + 1 >= paging.pages.len());
-        // A page whose rows are being looked for waits a frame or two.
-        let waiting = paging.is_some_and(|paging| paging.unsettled < SETTLE_FRAMES)
-            && page.is_some_and(|page| !page.settled);
-        if waiting {
-            window.request_animation_frame();
-        }
         if let Some(page) = page {
-            let top = ListOffset {
-                item_ix: page.item,
-                offset_in_item: px(page.offset),
-            };
-            let at = list.logical_scroll_top();
-            if at.item_ix != top.item_ix || at.offset_in_item != top.offset_in_item {
-                list.scroll_to(top);
-            }
+            show_page(&list, page);
         }
         let height = self.paging.as_ref().map(|paging| paging.height.clone());
+        let sheet = height.as_ref().map_or(px(0.0), |height| height.get());
         let seen_offset = list.max_offset_for_scrollbar().y;
         let watch = canvas(
             move |bounds, window, _| {
@@ -1689,48 +1855,175 @@ impl ChapterView {
         )
         .absolute()
         .inset_0();
-        let visible = ready && page.is_some();
+        let widths = (column, self.stage.get().max(column));
+        let dark = paper.l < 0.5;
+        // Leaves are paper while one lies over the other.
+        let paper_of = layers.ghost.is_some().then_some(paper);
+        let own = Self::page_frame(view, page, last_page, waiting, sheet, column)
+            // The text under it is painted, so that its rows can be looked
+            // at, but not seen until its page is settled.
+            .when(waiting, |frame| {
+                frame.child(div().absolute().inset_0().bg(paper))
+            });
+        let own = Self::leaf(
+            own,
+            Leaf {
+                opacity: if visible { layers.page.opacity } else { 0.0 },
+                ..layers.page
+            },
+            widths,
+            paper_of,
+            dark,
+        );
+        let ghost = match (ghost, ghost_view, &self.ghost) {
+            (GhostDraw::Page(shown), Some(ghost_view), Some(state)) => {
+                show_page(state.state.read(cx).list_state(), shown.page);
+                let frame = Self::page_frame(
+                    ghost_view,
+                    Some(shown.page),
+                    shown.last,
+                    false,
+                    sheet,
+                    column,
+                );
+                Some(Self::leaf(
+                    frame,
+                    layers.ghost.unwrap_or(turn::STILL),
+                    widths,
+                    paper_of,
+                    dark,
+                ))
+            }
+            (GhostDraw::Unseen, Some(ghost_view), _) => Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .opacity(0.0)
+                    .child(Self::page_frame(
+                        ghost_view, None, false, false, sheet, column,
+                    )),
+            ),
+            _ => None,
+        };
+        let (below, above) = if layers.ghost_above {
+            (None, ghost)
+        } else {
+            (ghost, None)
+        };
         div()
             .relative()
             .flex_none()
             .w(px(column))
             .h_full()
-            .left(motion.translation.x)
-            .opacity(if visible { motion.opacity } else { 0.0 })
-            .child(
-                // The page shows only its own lines. Its list is as tall as
-                // the sheet, so that while the page waits, the rows of the
-                // block after it are painted too and can be looked at: the
-                // Kit answers only for what showed. On the last page it is as
-                // tall as the page, since a list backfills a viewport taller
-                // than the remaining text with the page before.
-                div()
-                    .size_full()
-                    .when_some(
-                        page.filter(|page| page.extent > 0.0 && (last_page || !waiting)),
-                        |clip, page| clip.h(px(page.extent)),
-                    )
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .w_full()
-                            .h_full()
-                            .when_some(page.filter(|_| !last_page), |sheet, _| {
-                                sheet.h(self
-                                    .paging
-                                    .as_ref()
-                                    .map_or(px(0.0), |paging| paging.height.get()))
-                            })
-                            .child(view.w(px(column + SCROLLBAR_ROOM)).pr(px(SCROLLBAR_ROOM))),
-                    ),
-            )
+            .children(below)
+            .child(own)
+            .children(above)
             .child(watch)
-            // The text under it is painted, so that its rows can be looked
-            // at, but not seen until its page is settled.
-            .when(waiting, |sheet| {
-                sheet.child(div().absolute().inset_0().bg(paper))
-            })
             .into_any_element()
+    }
+
+    /// `view`, which follows the links of its text when the owner does.
+    fn following_links(&self, view: TextView) -> TextView {
+        match self.link_follower() {
+            Some(follow) => view.on_link_click(move |destination, event, window, cx| {
+                if followed(event) {
+                    follow(destination, window, cx);
+                }
+            }),
+            None => view,
+        }
+    }
+
+    /// Keeps how wide the stage of the leaves is.
+    fn measure_stage(&self) -> impl IntoElement + use<> {
+        let stage = Rc::clone(&self.stage);
+        canvas(
+            move |bounds, window, _| {
+                let width = bounds.size.width.as_f32();
+                if (stage.replace(width) - width).abs() > 0.5 {
+                    window.request_animation_frame();
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    /// A page of `view` at the top of the sheet. The page shows only its own
+    /// lines. Its list is as tall as the sheet, so that while the page waits,
+    /// the rows of the block after it are painted too and can be looked at:
+    /// the Kit answers only for what showed. On the last page it is as tall
+    /// as the page, since a list backfills a viewport taller than the
+    /// remaining text with the page before.
+    fn page_frame(
+        view: TextView,
+        page: Option<Page>,
+        last_page: bool,
+        waiting: bool,
+        sheet: Pixels,
+        column: f32,
+    ) -> gpui_kit::Div {
+        div()
+            .relative()
+            .size_full()
+            .when_some(
+                page.filter(|page| page.extent > 0.0 && (last_page || !waiting)),
+                |clip, page| clip.h(px(page.extent)),
+            )
+            .overflow_hidden()
+            .child(
+                div()
+                    .w_full()
+                    .h_full()
+                    .when(page.is_some() && !last_page, |list| list.h(sheet))
+                    .child(view.w(px(column + SCROLLBAR_ROOM)).pr(px(SCROLLBAR_ROOM))),
+            )
+    }
+
+    /// A leaf as wide as the stage, `width`, with `content` in the column at
+    /// its middle, drawn as `leaf` says, on `paper` when it is given.
+    fn leaf(
+        content: impl IntoElement,
+        leaf: Leaf,
+        (column, width): (f32, f32),
+        paper: Option<Hsla>,
+        dark: bool,
+    ) -> gpui_kit::Div {
+        let side = ((width - column) / 2.0).max(0.0);
+        let shadow = if dark { SHADOW.1 } else { SHADOW.0 };
+        let black = |alpha: f32| Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 0.0,
+            a: alpha,
+        };
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(leaf.x - side))
+            .w(px(column + 2.0 * side))
+            .opacity(leaf.opacity)
+            .when_some(paper, gpui_kit::Styled::bg)
+            .when(leaf.shadow > 0.0, |sheet| {
+                sheet.shadow(vec![BoxShadow {
+                    color: black(shadow * leaf.shadow),
+                    offset: point(px(6.0), px(0.0)),
+                    blur_radius: px(32.0),
+                    spread_radius: px(0.0),
+                    inset: false,
+                }])
+            })
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(side))
+                    .w(px(column))
+                    .child(content),
+            )
     }
 
     /// Takes the wheel before the text does. The Kit scrolls its list while
