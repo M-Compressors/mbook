@@ -229,7 +229,8 @@ for warning in &report.warnings {
 | Import | EPUB, FB2, PDF, comic archives, Word, HTML, Markdown, plain text | `epub`, `fb2`, `pdf`, `cbz`, `docx`, `html`, `md`, `txt`, all on by default |
 | Export | The same eight | `export`, off by default |
 
-- Imported pictures are encoded as AVIF.
+- Imported pictures are encoded as AVIF; SVG pictures of EPUB and HTML are
+  drawn first.
 - Export writes Mermaid diagrams and KaTeX formulas as PNG pictures, the
   landmarks of a book in EPUB, and lists numbered by Word in DOCX. It also
   draws figures as SVG and PNG for the app.

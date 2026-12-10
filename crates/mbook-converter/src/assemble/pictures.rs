@@ -120,7 +120,10 @@ impl<'a> Pictures<'a> {
                 work.push((key, data));
             }
         }
-        let pixels: Vec<u64> = work.iter().map(|(_, data)| picture::pixels(data)).collect();
+        let pixels: Vec<u64> = work
+            .iter()
+            .map(|(_, data)| picture::pixels(data, &self.options.limits))
+            .collect();
         let options = self.options;
         for run in runs(&pixels, PARALLEL_PIXELS) {
             let encoded: Vec<_> = work[run]
@@ -391,11 +394,14 @@ mod tests {
 
     #[test]
     fn a_picture_that_cannot_be_encoded_is_prepared_as_nothing() {
-        let pictures = sources(&[("a.svg", b"<svg/>".to_vec())]);
+        let pictures = sources(&[("a.svg", b"not a picture".to_vec())]);
         let options = ConvertOptions::default();
         let mut store = Pictures::new(&pictures, &options);
         store.prepare(["a.svg"]);
-        assert_eq!(store.ready.get(&Key::Content(b"<svg/>")), Some(&None));
+        assert_eq!(
+            store.ready.get(&Key::Content(b"not a picture")),
+            Some(&None)
+        );
         let mut book = Book::new("T", "en").unwrap();
         assert_eq!(store.path(&mut book, "a.svg"), None);
     }

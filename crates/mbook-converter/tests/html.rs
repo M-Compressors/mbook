@@ -311,6 +311,29 @@ fn a_picture_that_is_not_a_data_address_is_dropped_and_keeps_its_alternative_tex
 }
 
 #[test]
+fn an_svg_picture_is_drawn_at_its_size() -> Outcome {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"12\">\
+        <circle cx=\"6\" cy=\"6\" r=\"5\"/></svg>";
+    let address = format!(
+        "data:image/svg+xml,{}",
+        svg.replace('"', "%22").replace('#', "%23")
+    );
+    let converted = convert(&page(&format!(
+        "<p><img src=\"{address}\" alt=\"Dot\"></p>"
+    )))?;
+    let sizes: Vec<_> = converted
+        .book
+        .pictures()
+        .iter()
+        .map(|picture| (picture.size().width, picture.size().height))
+        .collect();
+    assert_eq!(sizes, [(24, 12)]);
+    assert_eq!(only_text(&converted)?, "![Dot](img/0001.avif)\n");
+    assert_eq!(converted.report.warnings, []);
+    Ok(())
+}
+
+#[test]
 fn data_that_is_not_a_picture_is_dropped() -> Outcome {
     let converted = convert(&page(
         "<p><img src=\"data:image/png;base64,AAAA\" alt=\"broken\"></p><p>Text.</p>",
@@ -382,7 +405,7 @@ fn a_table_is_a_table() -> Outcome {
     ))?;
     assert_eq!(
         only_text(&converted)?,
-        "| Name | Size |\n| ---- | ---- |\n| a    | 1    |\n| b    | 2    |\n"
+        "| Name | Size |\n| - | - |\n| a | 1 |\n| b | 2 |\n"
     );
     assert_eq!(converted.report.warnings, []);
     Ok(())
@@ -405,7 +428,7 @@ fn a_table_with_merged_cells_is_flattened_with_a_warning() -> Outcome {
     ))?;
     assert_eq!(
         only_text(&converted)?,
-        "| Both |   |\n| ---- | - |\n| a    | 1 |\n"
+        "| Both |   |\n| - | - |\n| a | 1 |\n"
     );
     assert_eq!(kinds(&converted), [&markup("table with merged cells")]);
     Ok(())

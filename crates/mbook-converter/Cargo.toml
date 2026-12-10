@@ -15,12 +15,13 @@ build = "build.rs"
 [features]
 default = ["epub", "fb2", "pdf", "cbz", "docx", "html", "md", "txt"]
 # One feature per import format.
-epub = ["dep:rbook", "dep:htmd", "dep:image"]
+# SVG pictures of EPUB and HTML are drawn with `resvg`.
+epub = ["dep:rbook", "dep:htmd", "dep:image", "dep:resvg"]
 fb2 = ["dep:quick-xml", "dep:base64", "dep:image"]
 pdf = ["dep:unpdf", "dep:image"]
 cbz = ["dep:quick-xml", "dep:alphanumeric-sort", "dep:image"]
 docx = ["dep:undoc", "dep:image"]
-html = ["dep:htmd", "dep:base64", "dep:encoding_rs", "dep:chardetng", "dep:image"]
+html = ["dep:htmd", "dep:base64", "dep:encoding_rs", "dep:chardetng", "dep:image", "dep:resvg"]
 # One Markdown document. `markdown` itself is always a dependency: the
 # assembler reads every chapter with it.
 md = ["dep:github-slugger", "dep:encoding_rs", "dep:chardetng"]
@@ -111,10 +112,10 @@ ratex-unicode-font = { version = "0.1", optional = true }
 ab_glyph = { version = "0.2", optional = true }
 # The configuration of `merman` and the generic walk over a parsed formula.
 serde_json = { version = "1", optional = true }
-# Rasterises a drawn diagram or formula for the writers, with the system
-# fonts for the labels of a diagram. Without `raster-images`: a figure holds
-# no pictures of its own.
-resvg = { workspace = true, optional = true }
+# Draws the SVG pictures of a source, and rasterises a drawn diagram or
+# formula for the writers, with the system fonts for text. `raster-images`
+# draws a PNG, JPEG, GIF or WebP picture written into an SVG document.
+resvg = { workspace = true, optional = true, features = ["raster-images"] }
 
 [dev-dependencies]
 # Tests read the converted books back.
@@ -123,6 +124,8 @@ mbook = { workspace = true, features = ["read", "write"] }
 # `zip`, which is a dependency of every build already.
 image.workspace = true
 base64 = "0.23"
+# A picture on disk that an SVG document must not read.
+tempfile.workspace = true
 
 [lints]
 workspace = true

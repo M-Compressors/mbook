@@ -21,6 +21,21 @@
 
 ### Fixed
 
+- `mbook-converter`: a `!` right before a link with an `id` in HTML or
+  EPUB, as in `…ensuit!<a id="noteref-14" href="endnotes.xhtml#note-14">14</a>`,
+  is written as `\!`. It made the link a picture, which was dropped with
+  `PictureDropped`, and the `!` and the note reference were lost from the
+  text: 406 places in 123 books of Standard Ebooks.
+- `mbook-converter`: SVG pictures of EPUB and HTML are drawn with `resvg`
+  at the size they declare and stored as AVIF; they were dropped with
+  `PictureDropped`. Every book of Standard Ebooks lost its cover, title page
+  and logo. An SVG document draws a PNG, JPEG, GIF or WebP written into it
+  as a `data:` address, within `max_picture_pixels`, and never reads a file
+  it names by its path; the figures of an export follow the same rule.
+- `mbook-converter`: the cells of a table converted from HTML or EPUB are
+  no longer padded with spaces to the width of their column. A play set as
+  a table had chapters of several megabytes, almost all spaces. The written
+  Markdown of every table changes.
 - A page of the reader no longer cuts through a line of a list, a table,
   code or a quotation, nor through a picture or a formula that stands among
   words: such a block ends a page between the rows the Kit drew, found from

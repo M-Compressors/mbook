@@ -467,24 +467,14 @@ impl Layer {
         if columns == 0 {
             return Some(captions.trim_end().to_owned().into());
         }
-        let widths: Vec<usize> = (0..columns)
-            .map(|at| {
-                rows.iter()
-                    .filter_map(|row| row.get(at))
-                    .map(|cell| cell.chars().count())
-                    .max()
-                    .unwrap_or(1)
-                    .max(1)
-            })
-            .collect();
+        // Like `htmd` without `pad_table_cells`: the cells are not padded,
+        // and an empty one is a space.
         let line = |row: &[String]| {
             let mut out = String::from("|");
-            for (at, width) in widths.iter().enumerate() {
-                let cell = row.get(at).map(String::as_str).unwrap_or_default();
-                let pad = width.saturating_sub(cell.chars().count());
+            for at in 0..columns {
+                let cell = row.get(at).map_or(" ", String::as_str);
                 out.push(' ');
-                out.push_str(cell);
-                out.push_str(&" ".repeat(pad));
+                out.push_str(if cell.is_empty() { " " } else { cell });
                 out.push_str(" |");
             }
             out.push('\n');
@@ -494,7 +484,9 @@ impl Layer {
         for (at, row) in rows.iter().enumerate() {
             table.push_str(&line(row));
             if at == 0 {
-                out_separator(&mut table, &widths);
+                table.push('|');
+                table.push_str(&" - |".repeat(columns));
+                table.push('\n');
             }
         }
         Some(format!("\n\n{table}\n").into())
@@ -759,6 +751,9 @@ pub(crate) fn convert(
             ol_number_spacing: 1,
             br_style: BrStyle::TwoSpaces,
             hr_style: HrStyle::Dashes,
+            // A column as wide as its widest cell repeats spaces on every
+            // row: a play written as a table grows several times over.
+            pad_table_cells: false,
             ..Options::default()
         })
         .add_handler(
@@ -950,14 +945,31 @@ fn find_tokens(text: &str) -> Vec<Token> {
 }
 
 /// The text without its placeholders.
+///
+/// A placeholder stands in front of what `htmd` wrote for its element, so
+/// `htmd` saw no `[` after a `!` of the text before it and left the `!` as
+/// it is. Where the two meet once the placeholder is gone, the `!` is
+/// escaped: `![` would start a picture.
 fn without(text: &str, tokens: &[Token]) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut joins = Vec::new();
     let mut at = 0;
     for token in tokens {
         out.push_str(text.get(at..token.range.start).unwrap_or_default());
+        joins.push(out.len());
         at = token.range.end;
     }
     out.push_str(text.get(at..).unwrap_or_default());
+    for &join in joins.iter().rev() {
+        let (before, after) = out.split_at(join);
+        let Some(head) = before.strip_suffix('!') else {
+            continue;
+        };
+        let backslashes = head.len() - head.trim_end_matches('\\').len();
+        if after.starts_with('[') && backslashes % 2 == 0 {
+            out.insert(head.len(), '\\');
+        }
+    }
     out
 }
 
@@ -1203,17 +1215,6 @@ where
         }
         out
     }
-}
-
-/// The delimiter row of a table.
-fn out_separator(table: &mut String, widths: &[usize]) {
-    table.push('|');
-    for width in widths {
-        table.push(' ');
-        table.push_str(&"-".repeat(*width));
-        table.push_str(" |");
-    }
-    table.push('\n');
 }
 
 /// The rows of a table, without those of tables inside it, and whether it
@@ -1632,7 +1633,7 @@ mod tests {
         assert_eq!(md("<h2>a<br>b</h2>"), "## a b\n");
         assert_eq!(
             md("<table><tr><th>h</th></tr><tr><td>a<br>b</td></tr></table>"),
-            "| h   |\n| --- |\n| a b |\n"
+            "| h |\n| - |\n| a b |\n"
         );
     }
 
@@ -1711,11 +1712,27 @@ mod tests {
     fn a_table_with_a_header_is_a_gfm_table() {
         let markdown =
             md("<table><tr><th>Name</th><th>Size</th></tr><tr><td>a|b</td><td>1</td></tr></table>");
-        assert_eq!(
-            markdown,
-            "| Name | Size |\n| ---- | ---- |\n| a\\|b | 1    |\n"
-        );
+        assert_eq!(markdown, "| Name | Size |\n| - | - |\n| a\\|b | 1 |\n");
         assert!(kinds(&markdown).contains("table"));
+    }
+
+    #[test]
+    fn the_cells_of_a_table_are_not_padded_to_the_width_of_their_column() {
+        let long = "word ".repeat(40);
+        let long = long.trim();
+        for table in [
+            format!(
+                "<table><tr><th>A</th><th>B</th></tr><tr><td>{long}</td><td>c</td></tr></table>"
+            ),
+            format!(
+                "<table><tr><td>A</td><td>B</td></tr><tr><td>{long}</td><td>c</td></tr></table>"
+            ),
+        ] {
+            assert_eq!(
+                md(&table),
+                format!("| A | B |\n| - | - |\n| {long} | c |\n")
+            );
+        }
     }
 
     #[test]
@@ -1757,7 +1774,7 @@ mod tests {
     fn a_pipe_in_a_cell_of_a_headerless_table_does_not_end_it() {
         assert_eq!(
             md("<table><tr><td>a|b</td></tr><tr><td>c</td></tr></table>"),
-            "| a\\|b |\n| ---- |\n| c    |\n"
+            "| a\\|b |\n| - |\n| c |\n"
         );
     }
 
@@ -1768,10 +1785,7 @@ mod tests {
             |_| Some("to".to_owned()),
             |_| Ok(None),
         );
-        assert_eq!(
-            document.markdown,
-            "| **x** [t](to) | p q |\n| ------------- | --- |\n"
-        );
+        assert_eq!(document.markdown, "| **x** [t](to) | p q |\n| - | - |\n");
     }
 
     #[test]
@@ -1804,7 +1818,7 @@ mod tests {
         );
         assert_eq!(
             md("<table><tr><td><table><tr><td>in</td></tr></table></td><td>b</td></tr></table>"),
-            "| in | b |\n| -- | - |\n"
+            "| in | b |\n| - | - |\n"
         );
     }
 
@@ -1817,7 +1831,7 @@ mod tests {
         );
         assert_eq!(
             document.markdown,
-            "A\n\n[t]: #t\n\n[b]: #b\n\n[r]: #r\n\n| [x](dest#r) |\n| ------- |\n"
+            "A\n\n[t]: #t\n\n[b]: #b\n\n[r]: #r\n\n| [x](dest#r) |\n| - |\n"
         );
         let headed = md("<table><thead id=\"h\"><tr id=\"r\"><th>H</th></tr></thead></table>");
         assert!(headed.starts_with("[h]: #h\n\n[r]: #r\n\n| H"), "{headed}");
@@ -1877,7 +1891,7 @@ mod tests {
     fn an_id_in_a_table_cell_is_marked_in_front_of_the_table() {
         assert_eq!(
             md("<table><tr><th id=\"h\">H</th></tr><tr><td id=\"c\">C</td></tr></table>"),
-            "[h]: #h\n\n[c]: #c\n\n| H |\n| ---- |\n| C |\n"
+            "[h]: #h\n\n[c]: #c\n\n| H |\n| - |\n| C |\n"
         );
     }
 
@@ -2159,6 +2173,48 @@ mod tests {
             |_| Ok(None),
         );
         assert_eq!(document.markdown, "A[1](notes.md#n)\n");
+    }
+
+    #[test]
+    fn an_exclamation_mark_before_a_marked_link_stays_text() {
+        let document = run(
+            "<p>dutiful <i>so</i>!<a href=\"notes.xhtml#note-14\" id=\"noteref-14\" \
+             epub:type=\"noteref\">14</a> That.</p>",
+            |_| Some("notes.md#note-14".to_owned()),
+            |_| Ok(None),
+        );
+        assert_eq!(
+            document.markdown,
+            "[noteref-14]: #noteref-14\n\ndutiful *so*\\![14](notes.md#note-14) That.\n"
+        );
+        assert_eq!(document.warnings, []);
+    }
+
+    #[test]
+    fn an_exclamation_mark_before_a_marked_note_reference_stays_text() {
+        assert_eq!(
+            md(
+                "<p>A!<a epub:type=\"noteref\" id=\"r\" href=\"#n\">1</a></p>\
+                <aside epub:type=\"footnote\" id=\"n\">N</aside>"
+            ),
+            "[r]: #r\n\nA\\![^n]\n\n[^n]: N\n"
+        );
+    }
+
+    #[test]
+    fn an_exclamation_mark_before_other_marked_text_is_not_escaped() {
+        assert_eq!(
+            md("<p>Wow!<span id=\"s\">yes</span></p>"),
+            "[s]: #s\n\nWow!yes\n"
+        );
+    }
+
+    #[test]
+    fn a_backslash_before_an_exclamation_mark_and_a_marked_link_is_kept() {
+        assert_eq!(
+            md("<p>A\\!<a id=\"r\" href=\"x\">t</a> B!<a href=\"y\">u</a></p>"),
+            "[r]: #r\n\nA\\\\\\![t](x) B\\![u](y)\n"
+        );
     }
 
     #[test]

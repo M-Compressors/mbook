@@ -551,15 +551,15 @@ mod pictures {
     #[test]
     fn a_picture_that_cannot_be_stored_becomes_its_alternative_text() {
         let draft = with_pictures(
-            "![A *chart*](chart.svg) ![](gone.png) ![Remote](https://example.org/a.png)\n",
-            &[("chart.svg", b"<svg/>".to_vec())],
+            "![A *chart*](chart.tif) ![](gone.png) ![Remote](https://example.org/a.png)\n",
+            &[("chart.tif", b"not a picture".to_vec())],
         );
         let (book, warnings) = assembled(draft);
         assert_eq!(book.chapters()[0].text(), "A chart  Remote\n");
         assert_eq!(
             warnings,
             [
-                WarningKind::PictureDropped("chart.svg".into()),
+                WarningKind::PictureDropped("chart.tif".into()),
                 WarningKind::PictureDropped("gone.png".into()),
                 WarningKind::PictureDropped("https://example.org/a.png".into())
             ]
@@ -581,7 +581,7 @@ mod pictures {
 
     #[test]
     fn a_cover_that_cannot_be_stored_is_reported() {
-        let mut draft = with_pictures("Text.\n", &[("cover.svg", b"<svg/>".to_vec())]);
+        let mut draft = with_pictures("Text.\n", &[("cover.svg", b"not a picture".to_vec())]);
         draft.cover = Some("cover.svg".to_owned());
         let (book, warnings) = assembled(draft);
         assert_eq!(book.meta().cover(), None);

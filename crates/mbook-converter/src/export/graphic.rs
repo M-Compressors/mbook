@@ -16,6 +16,10 @@ use crate::figure::{self, Figure, Palette, Setting};
 /// The pixels a drawn figure may take; a larger one is drawn less sharply.
 const MAX_FIGURE_PIXELS: f32 = 16_777_216.0;
 
+/// The pixels a picture written into a figure may declare; one with more is
+/// left out of the drawing.
+const MAX_INNER_PIXELS: u64 = 16_777_216;
+
 /// The target of a reference written as a picture.
 #[derive(Clone, Copy)]
 pub(super) enum Graphic<'a> {
@@ -148,6 +152,7 @@ fn fonts() -> Arc<fontdb::Database> {
 pub(crate) fn rasterise(figure: &Figure, scale: f32, background: Option<u32>) -> Option<Png> {
     let options = usvg::Options {
         fontdb: fonts(),
+        image_href_resolver: crate::svg::resolver(MAX_INNER_PIXELS),
         ..usvg::Options::default()
     };
     let tree = usvg::Tree::from_str(figure.svg(), &options).ok()?;
@@ -205,6 +210,23 @@ mod tests {
         let bare = rasterise(&formula("x"), 1.0, None).unwrap();
         let image = image::load_from_memory(&bare.bytes).unwrap().into_rgba8();
         assert_eq!(image.get_pixel(0, 0).0[3], 0);
+    }
+
+    #[test]
+    fn a_picture_named_by_a_path_in_a_figure_is_not_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("p.png");
+        image::RgbImage::from_pixel(4, 4, image::Rgb([0, 255, 0]))
+            .save(&path)
+            .unwrap();
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">\
+             <image width=\"10\" height=\"10\" href=\"{}\"/></svg>",
+            path.display()
+        );
+        let png = rasterise(&formula("x").with_svg(&svg), 1.0, None).unwrap();
+        let image = image::load_from_memory(&png.bytes).unwrap().into_rgba8();
+        assert_eq!(image.get_pixel(5, 5).0[3], 0);
     }
 
     #[test]

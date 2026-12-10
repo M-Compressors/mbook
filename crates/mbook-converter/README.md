@@ -209,8 +209,10 @@ source ─▶ detect ─▶ front end ─▶ draft ─▶ assembler ─▶ Book 
   in GitHub Flavored Markdown without raw HTML. A chapter above 256 KiB is
   split at its headings.
 - **Pictures.** JPEG, PNG, GIF, WebP and BMP are encoded as AVIF; AVIF
-  pictures are kept as they are. A picture is stored once, however often it
-  is used, and nothing is fetched from a network.
+  pictures are kept as they are. An SVG picture of EPUB or HTML is drawn at
+  the size it declares and encoded the same way. A picture is stored once,
+  however often it is used, and nothing is fetched from a network or read
+  from disk.
 - **Links.** A link inside the book keeps its target down to the block: a
   heading by its own anchor, any other line by an anchor definition the
   converter writes in front of it. A note reference becomes a footnote.

@@ -149,13 +149,20 @@ to the line.
 | An AVIF file that `Book::add_picture` accepts | The same bytes |
 | JPEG, PNG, GIF, WebP, BMP | Decoded, turned upright by its orientation tag, encoded as AVIF |
 | An animated GIF or WebP | Its first frame, encoded the same way |
-| Anything else (SVG, JPEG 2000, TIFF, WMF) | Not stored; see [Markdown](#markdown) |
+| An SVG document, in EPUB or HTML | Drawn by `resvg`, one pixel to a unit of its size (its `width` and `height`, or else its `viewBox`), encoded as AVIF; with transparency only where it has some |
+| Anything else (JPEG 2000, TIFF, WMF) | Not stored; see [Markdown](#markdown) |
 
 - A picture is stored once, however often it is used. Two source names with
   the same bytes share one resource.
 - A picture that no chapter shows and that is not the cover is not stored.
 - Before decoding, the pixel count declared by the picture must be
-  compared with `ConvertLimits::max_picture_pixels`.
+  compared with `ConvertLimits::max_picture_pixels`. An SVG document that
+  would have more pixels is drawn smaller, with the same proportions.
+- An SVG document draws its text with the fonts of the system. Of what it
+  refers to, it draws only a PNG, JPEG, GIF or WebP picture written into it
+  as a `data:` address, whose declared pixels are within the same limit; a
+  file named by its path is never read, and an SVG document inside it is not
+  drawn.
 - Encoding uses `PictureOptions::quality` and `PictureOptions::speed`.
 - Without the `rayon` feature, a picture is encoded when a chapter first
   shows it. With it, the cover and every picture a chapter shows are encoded
@@ -255,7 +262,9 @@ crate, not of the source.
 HTML, and the HTML inside an EPUB, is converted the same way:
 `script`, `style`, forms and embedded objects are dropped; `sub`, `sup` and
 `u` keep their text and are reported once as `MarkupDropped`; a table with
-merged cells is flattened and reported; every element with an `id` is marked;
+merged cells is flattened and reported; the cells of a table are not padded
+to the width of their column, so a row is `| a | b |` and the delimiter row
+`| - | - |`; every element with an `id` is marked;
 a note reference of EPUB (`epub:type="noteref"`) whose note is in the same
 document becomes a footnote.
 

@@ -882,6 +882,58 @@ xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 9 7\">\
     Ok(())
 }
 
+/// An SVG document of `width` by `height` units that shows a picture written
+/// into it, as the covers of Standard Ebooks do.
+fn svg_with_picture(width: u32, height: u32, picture: &[u8]) -> String {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(picture);
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
+version=\"1.1\" viewBox=\"0 0 {width} {height}\">\
+<image width=\"{width}\" height=\"{height}\" xlink:href=\"data:image/png;base64,{data}\"/>\
+<path d=\"M0 0h4v4z\" fill=\"#000\"/></svg>"
+    )
+}
+
+#[test]
+fn svg_pictures_are_drawn_at_the_size_of_their_view_box() -> Outcome {
+    let manifest = [
+        page_item("c1", "text/c1.xhtml"),
+        item("cover", "images/cover.svg", "image/svg+xml", "cover-image"),
+        item("logo", "images/logo.svg", "image/svg+xml", ""),
+    ]
+    .concat();
+    let opf = package3(&manifest, &spine(&["c1"]));
+    let cover = svg_with_picture(30, 45, &png(30, 45)?);
+    let logo = svg_with_picture(16, 8, &png(4, 2)?);
+    let source = epub(
+        &opf,
+        &[
+            (
+                "text/c1.xhtml",
+                page("<p>Text.</p><p><img src=\"../images/logo.svg\" alt=\"Logo\"/></p>")
+                    .as_bytes(),
+            ),
+            ("images/cover.svg", cover.as_bytes()),
+            ("images/logo.svg", logo.as_bytes()),
+        ],
+    )?;
+    let converted = epub_converter().load_slice(&source)?;
+    let book = &converted.book;
+    assert_eq!(book.meta().cover(), Some("img/cover.avif"));
+    assert_eq!(
+        pictures(book),
+        [
+            ("img/cover.avif".to_owned(), (30, 45)),
+            ("img/0001.avif".to_owned(), (16, 8)),
+        ]
+    );
+    assert_eq!(texts(book), ["Text.\n\n![Logo](img/0001.avif)\n"]);
+    assert_eq!(kinds(&converted), [] as [&WarningKind; 0]);
+    Ok(())
+}
+
 /// A book with a cover page in front of a chapter; `meta` and `properties`
 /// say how the cover is named.
 fn book_with_cover(

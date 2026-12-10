@@ -90,6 +90,8 @@ mod options;
 #[cfg(pictures)]
 mod picture;
 mod report;
+#[cfg(any(svg_pictures, feature = "export"))]
+mod svg;
 // HTML to Markdown, shared by the formats whose text is HTML.
 #[cfg(any(feature = "epub", feature = "html"))]
 mod xhtml;
