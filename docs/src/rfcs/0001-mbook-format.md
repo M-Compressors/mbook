@@ -13,7 +13,8 @@ An mbook file is one indexed container of independent OpenZL frames. The first
 five frames are fixed: a format header, the book's metadata, a table of every
 resource, the table of contents, and a table of heading anchors. Chapters
 follow as GitHub Flavored Markdown without raw HTML, and pictures as AVIF
-files stored without recompression. A book may also carry diagrams, described
+files stored without recompression. Consecutive chapters may share one
+frame, a *text block*, so that short chapters are compressed together. A book may also carry diagrams, described
 in Mermaid notation, and formulas, written in the notation of KaTeX; a
 chapter shows them the way it shows a picture. Markdown refers to pictures,
 diagrams, formulas and other chapters by relative path; the resource table
@@ -47,8 +48,9 @@ compresses text and tables, and AVIF holds the pictures.
   the index and the first five frames, and can then show the title, the cover
   and the table of contents. For that book the tables were ready in 80 µs.
 - **Decoding is never the slow part.** Each chapter, picture, diagram and
-  formula is decoded on its own, and text decodes at more than a gigabyte per
-  second: the largest chapter of that book in 0.1 ms.
+  formula is decoded on its own, or with the few short chapters it shares a
+  text block with, and text decodes at more than a gigabyte per second: the
+  largest chapter of that book in 0.1 ms.
 - **Nothing has to be parsed to find something.** The descriptive tables are
   typed columns, so no JSON, XML or TOML parser is needed, and the container
   layer can be built for `no_std` targets.
@@ -62,7 +64,7 @@ compresses text and tables, and AVIF holds the pictures.
 | --- | --- |
 | A small file | Pictures are AVIF; text and tables are OpenZL frames; columns have types, so numbers are stored as numbers. A 7.0 MB EPUB became 1.6 MB ([A converted book](#a-converted-book)). |
 | Open a book without reading all of it | Footer, directory and five small frames are enough for title, cover and contents: 80 µs for a book of 167 contents entries. |
-| Decode only what is shown | One frame per chapter, picture, diagram and formula. |
+| Decode only what is shown | One frame per picture, and per chapter, diagram and formula or per small block of them. |
 | Decoding that is never the slow part | Text decodes at more than 1 GB/s, tens of times faster than the same text is parsed as Markdown. Pictures are stored AVIF files, read without a second decompression. |
 | A page that does not jump | The `resources` table gives the size of every picture before one is decoded, so a reader lays out the page first. |
 | Formulas and diagrams that follow the text | Stored as their source, not as pictures of it; the reader sets them in its own size and tone. |
@@ -117,7 +119,9 @@ resource 3   toc         level, title, resource, offset      table of contents
 resource 4   anchors     resource, offset, name              heading anchors
 resource 5…  landmarks, when the book has any; the cover picture; then
              chapters, then pictures, diagrams and formulas;
-             a chapter that names other lines follows its own anchor table
+             a chapter that names other lines follows its own anchor table;
+             a text block comes before the chapters, diagrams and
+             formulas it holds
 index + footer                                               provided by the container
 ```
 
@@ -311,6 +315,34 @@ The train kept ![v = s / t](math/speed.tex) all the way.
 | 9 | 5 | `dia/route.mmd` | 0 | 0 |
 | 10 | 6 | `math/speed.tex` | 0 | 0 |
 
+### Text blocks
+
+Each chapter compressed on its own starts with an empty window, and a short
+chapter has little to compress against. A writer may therefore pack
+consecutive chapters into one frame, a *text block*. The example book with
+its two chapters in one block:
+
+| row | kind | path | length |
+| ---: | ---: | --- | ---: |
+| 5 | 2 | `img/cover.avif` | 0 |
+| 6 | 7 | | 0 |
+| 7 | 1 | `ch01.md` | 279 |
+| 8 | 1 | `ch02.md` | 101 |
+| 9 | 2 | `img/fig-1.avif` | 0 |
+
+Row 6 is the block: one frame, a table of one string column whose two
+elements are the two chapters. Rows 7 and 8 still describe the chapters,
+and `toc` and `anchors` name them by those numbers, but they have no frame
+of their own: the container holds eight records for ten rows. The `length`
+column gives the size of each chapter, so a reader knows it without
+decoding the block.
+
+A reader that shows chapter 2 decodes the block and takes its second
+element. A block of 256 KiB decodes in a fraction of a millisecond, and for
+a book of many short chapters it makes the text a third smaller
+([ADR-0012](adr/0012-text-blocks.md)). Diagrams and formulas are short texts
+too, and share blocks the same way.
+
 ### How a reader opens a book
 
 ```mermaid
@@ -338,9 +370,10 @@ sequenceDiagram
 3. Decode resources 0 to 4. They are a few kilobytes even for a large book.
 4. Show the title and authors from `meta`, the cover named by the `cover` key,
    and the tree from `toc`.
-5. On navigation, decode the chapter frame; decode picture frames as they
-   scroll into view, and the frames of the diagrams and formulas the
-   chapter shows when it is laid out.
+5. On navigation, decode the chapter frame, or the text block that holds
+   the chapter; decode picture frames as they scroll into view, and the
+   frames of the diagrams and formulas the chapter shows when it is laid
+   out.
 6. When a link with a fragment is followed and `anchors` has no such name
    for the target chapter, decode the anchor table in front of that chapter.
 
@@ -365,7 +398,8 @@ flowchart TD
    link and picture reference.
 4. Write resources 0 to 4, then the cover, the chapters, the pictures, the
    diagrams and the formulas. A chapter with anchor definitions is preceded
-   by its anchor table.
+   by its anchor table. Consecutive chapters, diagrams and formulas may be
+   packed into text blocks.
 
 ### Integration points
 
@@ -424,7 +458,9 @@ For the example book above it prints:
 
 ### Conventions
 
-- Resources are numbered from 0 in container order.
+- Resources are numbered from 0 in the order of the rows of `resources`.
+  Every resource is a record of the container, in the same order, except
+  those a [text block](#text-blocks-1) holds.
 - All integers are unsigned and little-endian.
 - An *offset* is a count of bytes from the start of a decoded chapter.
 - *Reader* means software that opens mbook files; *writer* means software that
@@ -460,7 +496,7 @@ A file **MUST** contain at least five resources.
 
 ### Tables
 
-Resources 1 to 4, and every resource of `kind` 3 or 4, are *tables*. A table is
+Resources 1 to 4, and every resource of `kind` 3, 4 or 7, are *tables*. A table is
 one frame with several typed inputs; each input is a column and each element
 is a row.
 
@@ -474,7 +510,7 @@ is a row.
 - All defined columns **MUST** have the same number of elements. A table
   **MAY** have zero rows unless stated otherwise.
 - A reader **MUST** reject a file in which a defined column is missing or has
-  another type or width.
+  another type or width, unless its table says the column may be absent.
 - A reader **MUST** ignore inputs that follow the defined columns. Later minor
   versions add columns only at the end.
 - Writers **MAY** choose any graph of standard codecs for a table.
@@ -533,7 +569,10 @@ unless the result is exactly 8 bytes that begin with the prefix.
 Compatible additions are limited to: new columns at the end of a table, new
 `meta` keys, and new values of `kind`. Everything else requires a new `major`.
 Kinds 5 and 6 are part of version 1.0. They were added while 1.0 was still
-a draft ([ADR-0011](adr/0011-diagrams-and-formulas.md)).
+a draft ([ADR-0011](adr/0011-diagrams-and-formulas.md)). So are text blocks,
+`kind` 7 and the `length` column of `resources`
+([ADR-0012](adr/0012-text-blocks.md)); a reader of an earlier draft rejects
+a file that has them.
 
 ### Resource 1: `meta`
 
@@ -573,9 +612,11 @@ a draft ([ADR-0011](adr/0011-diagrams-and-formulas.md)).
 | 1 | `path` | string |
 | 2 | `width` | `u32` |
 | 3 | `height` | `u32` |
+| 4 | `length` | `u32` |
 
 Row *i* describes resource *i*. The number of rows **MUST** equal the number of
-resources in the container directory.
+records in the container directory plus the number of rows that a
+[text block](#text-blocks-1) holds.
 
 | `kind` | Meaning | Decoded content |
 | --- | --- | --- |
@@ -586,6 +627,7 @@ resources in the container directory.
 | 4 | Landmarks | A table of notable places of the book ([Landmarks](#landmarks-1)). |
 | 5 | Diagram | One serial output: text in Mermaid notation ([Diagram and formula resources](#diagram-and-formula-resources)). |
 | 6 | Formula | One serial output: text in the notation of KaTeX ([Diagram and formula resources](#diagram-and-formula-resources)). |
+| 7 | Text block | A table that holds the text of the rows after it ([Text blocks](#text-blocks-1)). |
 
 - Rows 0 to 4 **MUST** have `kind` 0. No other row may have `kind` 0 in
   version 1.0.
@@ -596,10 +638,13 @@ resources in the container directory.
   decoded, and references to it are treated as unresolved.
 - **Reading order** is the order of rows with `kind` 1.
 - `width` and `height` **MUST** be zero unless `kind` is 2.
+- `length` **MUST** be the decoded length in bytes of a resource that a text
+  block holds, and zero in every other row. The column **MAY** be absent
+  when no row has `kind` 7; a reader then reads it as zeros.
 
 Rules for `path`:
 
-- It **MUST** be empty when `kind` is 0, 3 or 4 and non-empty otherwise.
+- It **MUST** be empty when `kind` is 0, 3, 4 or 7 and non-empty otherwise.
 - Non-empty paths **MUST** be unique within the table, compared byte for byte.
 - It is one or more segments joined by `/`. A segment **MUST NOT** be empty,
   `.` or `..`, and **MUST NOT** contain `/`, `\`, or a character below U+0020.
@@ -610,8 +655,9 @@ Rules for `path`:
 Writers **SHOULD** place the landmarks, when the book has any, at position 5,
 then the resource named by `cover`, then all text resources, each directly
 after its anchor table when it has one, then the remaining pictures, then
-the diagrams, then the formulas. Apart from an anchor table and its chapter,
-readers **MUST NOT** depend on this order.
+the diagrams, then the formulas. A text block comes directly before the
+first resource it holds, or before the anchor table of that resource. Apart from an anchor table and its chapter, and a
+text block and what it holds, readers **MUST NOT** depend on this order.
 
 ### Resource 3: `toc`
 
@@ -772,7 +818,8 @@ not guaranteed to survive it.
 
 ### Text resources
 
-A text resource decodes to one serial output, the chapter.
+A text resource decodes to one serial output, the chapter, or is an element
+of the [text block](#text-blocks-1) that holds it.
 
 #### Encoding
 
@@ -935,7 +982,8 @@ A picture resource decodes to one serial output: a complete
 ### Diagram and formula resources
 
 A diagram resource (`kind` 5) and a formula resource (`kind` 6) each decode
-to one serial output: text.
+to one serial output, text, or are an element of the
+[text block](#text-blocks-1) that holds them.
 
 - The text has the [encoding](#encoding) of a chapter: UTF-8 without a byte
   order mark, lines that end with a line feed, and no character below
@@ -972,6 +1020,36 @@ and a reader is not required to render it:
 - A reader **MAY** refuse a diagram or a formula that would take more time
   or memory than it allows, and then shows the alternative text.
 
+### Text blocks
+
+A *text block* (`kind` 7) stores several text, diagram and formula resources
+in one frame, so that they are compressed together. A row of `resources`
+whose `kind` is 1, 5 or 6 is *held* by a block when a row of `kind` 7 comes
+before it and every row between the two has `kind` 1, 3, 5 or 6. A row of
+any other kind ends the run of the block before it. Rows of `kind` 3 inside
+a run are records of their own.
+
+- A held resource has no record in the container. Every other row,
+  including the block, has one, in the order of the rows.
+- The block is a table of one column:
+
+  | # | Column | Type |
+  | --- | --- | --- |
+  | 0 | `text` | string |
+
+- Element *i* of `text` is the content of the *i*-th row the block holds.
+  The number of elements **MUST** equal the number of rows it holds, and the
+  length of each element **MUST** equal the `length` of its row.
+- A block **MUST** hold at least one row.
+- Each element is the content the held resource would have as a frame of
+  its own, and follows the rules of its kind.
+- Writers **SHOULD** keep a block small enough that decoding it to show one
+  of its chapters is not noticed; a few hundred kilobytes decode in well
+  under a millisecond.
+
+A reader that decodes a block to show one resource **MAY** keep it to show
+the next.
+
 ### Conformance
 
 A reader **MUST** reject a file when:
@@ -979,12 +1057,15 @@ A reader **MUST** reject a file when:
 - the container fails its own validation;
 - resource 0 is not a valid format header, or `major` is not supported;
 - any of resources 1 to 4 is not a table of the defined shape, or breaks a
-  **MUST** rule of its section.
+  **MUST** rule of its section; this includes the number of rows of
+  `resources` against the records of the container.
 
 A reader **MUST NOT** reject a file because of unknown `meta` keys, unknown
 `kind` values, extra table columns, or errors confined to one text, picture,
-diagram or formula resource, to one chapter anchor table or to the landmarks;
-it reports those where they are met. A chapter anchor table that is not a table of the defined shape, or
+diagram or formula resource, to one text block, to one chapter anchor table
+or to the landmarks; it reports those where they are met. A text block that
+is not a table of the defined shape, or that breaks a **MUST** rule of its
+section, is an error of every resource it holds. A chapter anchor table that is not a table of the defined shape, or
 that breaks a **MUST** rule of its section, is such an error: the chapter it
 belongs to can still be shown, and a link that needs the table is unresolved.
 A landmarks table of another shape, or one that breaks a **MUST** rule of
@@ -1029,9 +1110,13 @@ A writer **MUST** produce files that satisfy every **MUST** in this document.
 ## Drawbacks
 
 - **Independent frames compress text worse** than one solid archive: each
-  chapter starts with an empty window. The loss is estimated at 15–20% of the
-  text, which is usually small next to the pictures. See
-  [Future possibilities](#future-possibilities).
+  frame starts with an empty window. Text blocks recover most of the loss,
+  at the price of decoding a whole block to show one chapter of it. Measured
+  on two books, one frame for the whole text would still be 5% smaller than
+  blocks of 256 KiB ([ADR-0012](adr/0012-text-blocks.md)).
+- **Rows and records differ.** With text blocks, the resource number is a
+  row of `resources`, and a reader maps it to a record of the container
+  before reading anything.
 - **The container is specific to mopenzl.** Individual frames are standard
   OpenZL, but the outer `MOZFRM` layout has one implementation today.
 - **Per-resource overhead** is 74 to 76 bytes (a 24-byte directory entry and
@@ -1115,9 +1200,11 @@ trade-off and the consequences.
 
 ## Future possibilities
 
-- **A shared dictionary for text.** A Zstandard dictionary stored as its own
-  resource would recover most of the compression lost to independent chapters.
-  It needs a new `kind` and a rule for loading it before text frames.
+- **A shared dictionary for text** was measured and set aside: trained on
+  the book itself, it repeats the text it is stored next to and recovered
+  less than text blocks do ([ADR-0012](adr/0012-text-blocks.md)). A
+  dictionary that every reader carries, trained on many books of one
+  language, would not have that cost.
 - **Compact AVIF storage** for books with thousands of tiny pictures, as
   described in [ADR-0002](adr/0002-stored-avif.md), if measurements justify
   a custom codec.

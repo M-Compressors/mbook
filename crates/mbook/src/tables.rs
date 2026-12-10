@@ -12,6 +12,9 @@ pub(crate) struct ResourceRow {
     pub(crate) path: String,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    /// The decoded length of a resource that a text block holds; zero for
+    /// every other row.
+    pub(crate) length: u32,
 }
 
 /// One row of the `toc` table.
@@ -50,9 +53,9 @@ pub(crate) struct Tables {
 }
 
 #[cfg(feature = "read")]
-pub(crate) use decode::{anchors, chapter_anchors, landmarks, meta, resources, toc};
+pub(crate) use decode::{anchors, block, chapter_anchors, landmarks, meta, resources, toc};
 #[cfg(feature = "write")]
-pub(crate) use encode::{Column, chapter_anchor_columns, landmark_columns};
+pub(crate) use encode::{Column, block_columns, chapter_anchor_columns, landmark_columns};
 
 /// Rows out of decoded columns.
 #[cfg(feature = "read")]
@@ -136,23 +139,44 @@ mod decode {
             .collect())
     }
 
-    /// The rows of the `resources` table: kind, path, width, height.
+    /// The rows of the `resources` table: kind, path, width, height and,
+    /// when the table has it, length. A table without a length column has
+    /// zero in every row.
     pub(crate) fn resources(outputs: &[TypedOutput]) -> Result<Vec<ResourceRow>, Reason> {
-        let columns = Columns::new(outputs, 4)?;
+        let has_lengths = outputs.len() > 4;
+        let columns = Columns::new(outputs, if has_lengths { 5 } else { 4 })?;
         let kinds = columns.bytes(0)?;
         let paths = columns.strings(1)?;
         let widths = columns.words(2)?;
         let heights = columns.words(3)?;
+        let lengths = if has_lengths {
+            columns.words(4)?
+        } else {
+            vec![0; columns.rows]
+        };
         Ok(kinds
             .iter()
             .zip(paths)
             .zip(widths.into_iter().zip(heights))
-            .map(|((&kind, path), (width, height))| ResourceRow {
+            .zip(lengths)
+            .map(|(((&kind, path), (width, height)), length)| ResourceRow {
                 kind,
                 path: path.to_owned(),
                 width,
                 height,
+                length,
             })
+            .collect())
+    }
+
+    /// The texts a text block holds, in order: the elements of its one
+    /// string column, each valid UTF-8 as every resource a block holds is.
+    pub(crate) fn block(outputs: &[TypedOutput]) -> Result<Vec<Vec<u8>>, Reason> {
+        let columns = Columns::new(outputs, 1)?;
+        let texts = columns.strings(0)?;
+        Ok(texts
+            .into_iter()
+            .map(|text| text.as_bytes().to_vec())
             .collect())
     }
 
@@ -235,6 +259,7 @@ mod decode {
 mod encode {
     use super::{AnchorRow, LandmarkRow, ResourceRow, Tables, TocRow};
     use crate::error::{Error, Result};
+    use crate::format::KIND_BLOCK;
     use crate::types::Anchor;
     use bytes::BufMut;
     use mopenzl::input::{Input, InputError, Numbers, Strings};
@@ -296,6 +321,11 @@ mod encode {
         ])
     }
 
+    /// The one column of a text block: the texts it holds, in order.
+    pub(crate) fn block_columns(texts: &[&str]) -> Result<Vec<Column>> {
+        Ok(vec![Column::strings(texts, |text: &&str| *text)?])
+    }
+
     /// The columns of the landmarks table.
     pub(crate) fn landmark_columns(rows: &[LandmarkRow]) -> Result<Vec<Column>> {
         Ok(vec![
@@ -315,15 +345,21 @@ mod encode {
             ])
         }
 
-        /// The columns of the `resources` table.
+        /// The columns of the `resources` table. The length column is
+        /// written only when a row is a text block, so a book without blocks
+        /// is written as it was before they existed.
         pub(crate) fn resource_columns(&self) -> Result<Vec<Column>> {
             let rows = &self.resources;
-            Ok(vec![
+            let mut columns = vec![
                 Column::bytes(rows, |row: &ResourceRow| row.kind),
                 Column::strings(rows, |row| row.path.as_str())?,
                 Column::words(rows, |row| row.width),
                 Column::words(rows, |row| row.height),
-            ])
+            ];
+            if rows.iter().any(|row| row.kind == KIND_BLOCK) {
+                columns.push(Column::words(rows, |row| row.length));
+            }
+            Ok(columns)
         }
 
         /// The columns of the `toc` table.

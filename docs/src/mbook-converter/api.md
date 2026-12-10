@@ -81,6 +81,10 @@ pub use mbook;
 - `convert(source, sink)` is `load(source)` followed by
   `book.write_with(sink, &options.write)`. Nothing is written to the sink
   unless the whole conversion succeeded.
+- `options.write` is `WriteOptions::default()`, so a converted book packs
+  its chapters into text blocks of up to 256 KiB. Set
+  `options.write.text_block_size` to another size, or to zero for a file
+  that mbook 0.3.10 and earlier read.
 - A `Converter` holds only its options. It is `Send + Sync`, and one value
   serves any number of conversions.
 - `Format` has every variant whatever features are enabled, so a `match` on

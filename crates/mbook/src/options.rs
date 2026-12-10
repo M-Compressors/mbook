@@ -42,12 +42,40 @@ pub struct ReadOptions {
 }
 
 /// How a book is written. Start from [`WriteOptions::default`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+///
+/// # Examples
+///
+/// ```
+/// let mut options = mbook::WriteOptions::default();
+/// // Every chapter, diagram and formula in a frame of its own.
+/// options.text_block_size = 0;
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WriteOptions {
     /// The compression level for tables and chapters; `None` uses the
     /// default of the compressor. Pictures are always stored.
     pub level: Option<i32>,
+    /// The largest decoded size of a text block in bytes. Consecutive
+    /// chapters are compressed together in blocks of up to this size, and so
+    /// are the diagrams and formulas, which makes the text of a book of short
+    /// chapters much smaller; a reader then decodes a whole block to show
+    /// one chapter of it. A chapter larger than this is a block of its own.
+    ///
+    /// Zero gives every chapter, diagram and formula a frame of its own, as
+    /// files written before text blocks had. The size is never larger than
+    /// the resource limit. The default is 256 KiB.
+    pub text_block_size: u64,
     /// Bounds the written file must stay within.
     pub limits: Limits,
+}
+
+impl Default for WriteOptions {
+    fn default() -> Self {
+        Self {
+            level: None,
+            text_block_size: 256 << 10,
+            limits: Limits::default(),
+        }
+    }
 }

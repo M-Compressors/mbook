@@ -152,6 +152,20 @@ book.save("example.mbook")?;
 - CRLF and CR line endings become line feeds and a byte order mark is dropped;
   `chapter.text()` returns the text as it will be stored.
 - The pixel size of a picture is read from the AVIF file.
+- By default, consecutive chapters are compressed together in text blocks
+  of up to 256 KiB, which makes a book of short chapters much smaller. A
+  reader then decodes a block to show one chapter of it. To give every
+  chapter a frame of its own, or to choose another size:
+
+```rust
+use mbook::WriteOptions;
+use std::fs::File;
+
+let mut options = WriteOptions::default();
+options.text_block_size = 0;
+book.write_with(File::create("example.mbook")?, &options)?;
+```
+
 - By default the contents are built from the headings. To choose the entries,
   name them the way a link would:
 

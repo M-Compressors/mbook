@@ -2,7 +2,27 @@
 
 ## Unreleased
 
+### Added
+
+- Text blocks (format 1.0 draft, [ADR-0012](https://m-compressors.github.io/mbook/rfcs/adr/0012-text-blocks.html)):
+  consecutive chapters, and the diagrams and formulas, may share one frame
+  as a resource of kind 7, and the `resources` table gains an optional fifth
+  column, `length`. A book of 2 KiB chapters becomes about a third smaller;
+  books with large chapters, about 1% smaller. `BookReader` decodes the
+  block of a chapter and keeps the last one, so reading in order decodes
+  each block once.
+- `WriteOptions::text_block_size`, 256 KiB by default; zero writes no text
+  blocks. `ResourceKind::TextBlock` lists a block. The converter and the
+  application write text blocks by default.
+- A second fixture, `tests/fixtures/example-blocks.mbook`, the example book
+  in text blocks. `tests/fixtures/example.mbook` is unchanged and is written
+  with `text_block_size` zero.
+
 ### Changed
+
+- Files written with the default options are not read by mbook 0.3.10 and
+  earlier, which reject a `resources` table with more rows than the
+  container has records. Write with `text_block_size` zero for them.
 
 - The reader shows a page at a time only; the scrolling layout and the
   **Read one page at a time** setting are gone. Every way of moving turns one

@@ -4,7 +4,7 @@
 use std::error::Error as _;
 use std::path::PathBuf;
 
-use mbook::{Book, Landmark};
+use mbook::{Book, Landmark, WriteOptions};
 use tempfile::TempDir;
 
 use super::chapter::{PictureRef, PreparedChapter, Target};
@@ -636,7 +636,11 @@ fn write_illustrated(dir: &TempDir) -> TestResult<PathBuf> {
     book.add_diagram("dia/way.mmd", FLOW)?;
     book.add_formula("math/speed.tex", SPEED)?;
     book.add_chapter("ch03.md", SHOWN)?;
-    book.save(&path)?;
+    // A test damages the formula alone, so the diagram and the formula have
+    // frames of their own instead of sharing a text block.
+    let mut options = WriteOptions::default();
+    options.text_block_size = 0;
+    book.write_with(std::fs::File::create(&path)?, &options)?;
     Ok(path)
 }
 

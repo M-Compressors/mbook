@@ -5,8 +5,8 @@ use crate::analysis::{self, Heading, Reference, ReferenceKind};
 use crate::container::{self, Writer};
 use crate::error::{Error, Problem, ProblemKind, Problems, ResolveError, Result};
 use crate::format::{
-    KIND_ANCHORS, KIND_DIAGRAM, KIND_FORMULA, KIND_LANDMARKS, KIND_PICTURE, KIND_SERVICE,
-    KIND_TEXT, SERVICE_COUNT,
+    KIND_ANCHORS, KIND_BLOCK, KIND_DIAGRAM, KIND_FORMULA, KIND_LANDMARKS, KIND_PICTURE,
+    KIND_SERVICE, KIND_TEXT, SERVICE_COUNT,
 };
 use crate::link::{self, Parsed};
 use crate::options::{Limits, WriteOptions};
@@ -25,13 +25,21 @@ enum Content<'a> {
     Picture(&'a Picture),
     Diagram(&'a Diagram),
     Formula(&'a Formula),
+    /// A text block: the texts of the resources after it that it holds.
+    Block(Vec<&'a str>),
+}
+
+/// A resource in file order, and whether a text block holds it.
+struct Placed<'a> {
+    content: Content<'a>,
+    held: bool,
 }
 
 /// What a check works out and writing then uses: the four tables and the
 /// resources in file order.
 struct Layout<'a> {
     tables: Tables,
-    contents: Vec<Content<'a>>,
+    contents: Vec<Placed<'a>>,
 }
 
 /// A resource number or an offset; both fit once the limits are checked.
@@ -58,7 +66,7 @@ impl Book {
     /// nowhere, raw HTML, a cover that is not in the book, contents items
     /// that do not resolve, a diagram or a formula without a source.
     pub fn check(&self) -> Result<(), Problems> {
-        self.layout().map(drop)
+        self.layout(0).map(drop)
     }
 
     /// Writes the book with the default options.
@@ -79,12 +87,20 @@ impl Book {
     /// each after its anchor table when it has extra anchors, then the other
     /// pictures, the diagrams and the formulas.
     ///
+    /// Unless [`WriteOptions::text_block_size`] is zero, consecutive
+    /// chapters are packed into text blocks of up to that size, and so are
+    /// the diagrams and formulas; a chapter larger than that is a block of
+    /// its own.
+    ///
     /// # Errors
     ///
     /// [`Error::Invalid`] with every problem [`check`](Self::check) finds;
     /// the sink fails; a limit of `options` is exceeded.
     pub fn write_with(&self, writer: impl Write, options: &WriteOptions) -> Result<()> {
-        let layout = self.layout()?;
+        let block_size = options
+            .text_block_size
+            .min(options.limits.max_resource_bytes);
+        let layout = self.layout(block_size)?;
         layout.check_limits(&options.limits)?;
         let mut compressor = container::compressor(options)?;
         let mut out = Writer::new(&mut compressor, writer)?;
@@ -93,8 +109,9 @@ impl Book {
         out.table(&layout.tables.resource_columns()?)?;
         out.table(&layout.tables.toc_columns()?)?;
         out.table(&layout.tables.anchor_columns()?)?;
-        for content in &layout.contents {
-            match content {
+        // A resource that a block holds is written as a part of the block.
+        for placed in layout.contents.iter().filter(|placed| !placed.held) {
+            match &placed.content {
                 Content::Landmarks(rows) => out.table(&tables::landmark_columns(rows)?)?,
                 Content::Anchors(chapter) => {
                     out.table(&tables::chapter_anchor_columns(&chapter.extra_anchors)?)?;
@@ -103,6 +120,7 @@ impl Book {
                 Content::Picture(picture) => out.stored(&picture.data)?,
                 Content::Diagram(diagram) => out.text(&diagram.source)?,
                 Content::Formula(formula) => out.text(&formula.source)?,
+                Content::Block(texts) => out.table(&tables::block_columns(texts)?)?,
             }
         }
         out.finish()
@@ -137,8 +155,9 @@ impl Book {
         Ok(())
     }
 
-    /// Checks the book and lays it out as it will be written.
-    fn layout(&self) -> Result<Layout<'_>, Problems> {
+    /// Checks the book and lays it out as it will be written, with text
+    /// blocks of up to `block_size` bytes; none when it is zero.
+    fn layout(&self, block_size: u64) -> Result<Layout<'_>, Problems> {
         let mut problems = Vec::new();
         let cover = self.meta.cover().map(|path| match self.slots.get(path) {
             Some(Slot::Picture(index)) => Some(*index),
@@ -150,13 +169,20 @@ impl Book {
         let cover = cover.flatten();
         // The landmarks, when there are any, take the first number after the
         // fixed resources, and the cover the next; chapters follow in
-        // reading order, each after its anchor table when it has one.
+        // reading order, each after its anchor table when it has one, and
+        // the first chapter of a text block after the block.
         let has_landmarks = !self.landmarks.is_empty();
+        let chapter_blocks = blocks(
+            self.chapters.iter().map(|chapter| chapter.text.len()),
+            block_size,
+        );
         let mut next = SERVICE_COUNT + usize::from(has_landmarks) + usize::from(cover.is_some());
         let numbers: Vec<u32> = self
             .chapters
             .iter()
-            .map(|chapter| {
+            .zip(&chapter_blocks)
+            .map(|(chapter, starts_block)| {
+                next += usize::from(*starts_block);
                 next += usize::from(!chapter.extra_anchors.is_empty());
                 next += 1;
                 to_u32(next - 1)
@@ -190,35 +216,14 @@ impl Book {
         }
         Problems::none_or(problems)?;
 
-        let pictures = || (0..).zip(&self.pictures);
-        let contents: Vec<Content<'_>> = has_landmarks
-            .then_some(Content::Landmarks(landmarks))
-            .into_iter()
-            .chain(
-                pictures()
-                    .filter(|(index, _)| Some(*index) == cover)
-                    .map(|(_, picture)| Content::Picture(picture)),
-            )
-            .chain(self.chapters.iter().flat_map(|chapter| {
-                let table = (!chapter.extra_anchors.is_empty()).then_some(chapter);
-                table
-                    .map(Content::Anchors)
-                    .into_iter()
-                    .chain([Content::Chapter(chapter)])
-            }))
-            .chain(
-                pictures()
-                    .filter(|(index, _)| Some(*index) != cover)
-                    .map(|(_, picture)| Content::Picture(picture)),
-            )
-            .chain(self.diagrams.iter().map(Content::Diagram))
-            .chain(self.formulas.iter().map(Content::Formula))
-            .collect();
+        let landmarks = has_landmarks.then_some(landmarks);
+        let contents = self.contents(landmarks, cover, &chapter_blocks, block_size);
         let service = (0..SERVICE_COUNT).map(|_| ResourceRow {
             kind: KIND_SERVICE,
             path: String::new(),
             width: 0,
             height: 0,
+            length: 0,
         });
         let tables = Tables {
             meta: self
@@ -226,7 +231,7 @@ impl Book {
                 .iter()
                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
                 .collect(),
-            resources: service.chain(contents.iter().map(Content::row)).collect(),
+            resources: service.chain(contents.iter().map(Placed::row)).collect(),
             toc,
             anchors: (0..)
                 .zip(&self.chapters)
@@ -240,6 +245,56 @@ impl Book {
                 .collect(),
         };
         Ok(Layout { tables, contents })
+    }
+
+    /// The resources after the five fixed ones, in file order: the
+    /// landmarks, the cover, the chapters, the other pictures, the diagrams
+    /// and the formulas, with text blocks where `chapter_blocks` and
+    /// `block_size` put them.
+    fn contents(
+        &self,
+        landmarks: Option<Vec<LandmarkRow>>,
+        cover: Option<usize>,
+        chapter_blocks: &[bool],
+        block_size: u64,
+    ) -> Vec<Placed<'_>> {
+        let pictures = || (0..).zip(&self.pictures);
+        let own = |content| Placed {
+            content,
+            held: false,
+        };
+        let mut contents: Vec<Placed<'_>> = landmarks
+            .map(|rows| own(Content::Landmarks(rows)))
+            .into_iter()
+            .chain(
+                pictures()
+                    .filter(|(index, _)| Some(*index) == cover)
+                    .map(|(_, picture)| own(Content::Picture(picture))),
+            )
+            .collect();
+        let chapters = self.chapters.iter().map(|chapter| {
+            let table = (!chapter.extra_anchors.is_empty()).then_some(Content::Anchors(chapter));
+            (chapter.text.as_str(), table, Content::Chapter(chapter))
+        });
+        place_run(&mut contents, chapters, chapter_blocks);
+        contents.extend(
+            pictures()
+                .filter(|(index, _)| Some(*index) != cover)
+                .map(|(_, picture)| own(Content::Picture(picture))),
+        );
+        let figures = self
+            .diagrams
+            .iter()
+            .map(|diagram| (diagram.source.as_str(), None, Content::Diagram(diagram)))
+            .chain(
+                self.formulas
+                    .iter()
+                    .map(|formula| (formula.source.as_str(), None, Content::Formula(formula))),
+            );
+        let lens = figures.clone().map(|(source, _, _)| source.len());
+        let figure_blocks = blocks(lens, block_size);
+        place_run(&mut contents, figures, &figure_blocks);
+        contents
     }
 
     /// Checks the text of one chapter and what it refers to. Returns its
@@ -471,45 +526,110 @@ fn check_source(path: &str, source: &str, problems: &mut Vec<Problem>) {
     }
 }
 
-impl Content<'_> {
-    /// The row of the resource table that describes this resource.
+/// Where text blocks start in a run of texts of these lengths: each block
+/// takes the texts that follow while they fit in `block_size` bytes, and a
+/// text larger than that is a block of its own. No text starts a block when
+/// `block_size` is zero.
+fn blocks(lens: impl Iterator<Item = usize>, block_size: u64) -> Vec<bool> {
+    let mut filled: Option<u64> = None;
+    lens.map(|len| {
+        if block_size == 0 {
+            return false;
+        }
+        let len = u64::try_from(len).unwrap_or(u64::MAX);
+        let joined = filled.map(|filled| filled.saturating_add(len));
+        if let Some(joined) = joined.filter(|&joined| joined <= block_size) {
+            filled = Some(joined);
+            false
+        } else {
+            filled = Some(len);
+            true
+        }
+    })
+    .collect()
+}
+
+/// Appends a run of resources that hold text: each is its text, a resource
+/// that goes in front of it, and the resource itself. A text block goes in
+/// front wherever `starts` says one begins; a resource is held by a block
+/// whenever blocks are written at all.
+fn place_run<'a>(
+    contents: &mut Vec<Placed<'a>>,
+    run: impl Iterator<Item = (&'a str, Option<Content<'a>>, Content<'a>)>,
+    starts: &[bool],
+) {
+    let held = starts.first() == Some(&true);
+    let mut members: Vec<&'a str> = Vec::new();
+    let mut open: Option<usize> = None;
+    for ((text, before, content), &starts_block) in run.zip(starts) {
+        if starts_block {
+            close_block(contents, open, &mut members);
+            open = Some(contents.len());
+            contents.push(Placed {
+                content: Content::Block(Vec::new()),
+                held: false,
+            });
+        }
+        members.push(text);
+        contents.extend(before.map(|content| Placed {
+            content,
+            held: false,
+        }));
+        contents.push(Placed { content, held });
+    }
+    close_block(contents, open, &mut members);
+}
+
+/// Gives the text block at `open` the texts it holds.
+fn close_block<'a>(contents: &mut [Placed<'a>], open: Option<usize>, members: &mut Vec<&'a str>) {
+    let texts = std::mem::take(members);
+    if let Some(Placed {
+        content: Content::Block(block),
+        ..
+    }) = open.and_then(|at| contents.get_mut(at))
+    {
+        *block = texts;
+    }
+}
+
+impl Placed<'_> {
+    /// The row of the resource table that describes this resource: a
+    /// resource that a block holds gives its length there.
     fn row(&self) -> ResourceRow {
+        let length = if self.held {
+            to_u32(self.content.len())
+        } else {
+            0
+        };
+        ResourceRow {
+            length,
+            ..self.content.row()
+        }
+    }
+}
+
+impl Content<'_> {
+    /// The row of the resource table that describes this resource, with no
+    /// length.
+    fn row(&self) -> ResourceRow {
+        let row = |kind, path: &str| ResourceRow {
+            kind,
+            path: path.to_owned(),
+            width: 0,
+            height: 0,
+            length: 0,
+        };
         match self {
-            Self::Landmarks(_) => ResourceRow {
-                kind: KIND_LANDMARKS,
-                path: String::new(),
-                width: 0,
-                height: 0,
-            },
-            Self::Anchors(_) => ResourceRow {
-                kind: KIND_ANCHORS,
-                path: String::new(),
-                width: 0,
-                height: 0,
-            },
-            Self::Chapter(chapter) => ResourceRow {
-                kind: KIND_TEXT,
-                path: chapter.path.clone(),
-                width: 0,
-                height: 0,
-            },
+            Self::Landmarks(_) => row(KIND_LANDMARKS, ""),
+            Self::Anchors(_) => row(KIND_ANCHORS, ""),
+            Self::Block(_) => row(KIND_BLOCK, ""),
+            Self::Chapter(chapter) => row(KIND_TEXT, &chapter.path),
+            Self::Diagram(diagram) => row(KIND_DIAGRAM, &diagram.path),
+            Self::Formula(formula) => row(KIND_FORMULA, &formula.path),
             Self::Picture(picture) => ResourceRow {
-                kind: KIND_PICTURE,
-                path: picture.path.clone(),
                 width: picture.size.width,
                 height: picture.size.height,
-            },
-            Self::Diagram(diagram) => ResourceRow {
-                kind: KIND_DIAGRAM,
-                path: diagram.path.clone(),
-                width: 0,
-                height: 0,
-            },
-            Self::Formula(formula) => ResourceRow {
-                kind: KIND_FORMULA,
-                path: formula.path.clone(),
-                width: 0,
-                height: 0,
+                ..row(KIND_PICTURE, &picture.path)
             },
         }
     }
@@ -528,6 +648,8 @@ impl Content<'_> {
                 .iter()
                 .map(|anchor| anchor.name.len() + 4)
                 .sum(),
+            // One string for every text it holds.
+            Self::Block(texts) => texts.iter().map(|text| text.len() + 4).sum(),
             Self::Chapter(chapter) => chapter.text.len(),
             Self::Picture(picture) => picture.data.len(),
             Self::Diagram(diagram) => diagram.source.len(),
@@ -543,14 +665,16 @@ impl Layout<'_> {
         if self.tables.resources.len() > limits.max_resources {
             return Err(Error::Limit("the book has more resources than the limit"));
         }
-        let fits = |content: &Content<'_>| {
-            u64::try_from(content.len()).is_ok_and(|len| len <= limits.max_resource_bytes)
+        // The length column of a text block holds 32-bit lengths.
+        let fits = |placed: &Placed<'_>| {
+            let len = u64::try_from(placed.content.len()).unwrap_or(u64::MAX);
+            len <= limits.max_resource_bytes && (!placed.held || u32::try_from(len).is_ok())
         };
         if self.contents.iter().all(fits) {
             Ok(())
         } else {
             Err(Error::Limit(
-                "a chapter, a table, a picture, a diagram or a formula exceeds the resource limit",
+                "a chapter, a table, a picture, a diagram, a formula or a text block exceeds the resource limit",
             ))
         }
     }

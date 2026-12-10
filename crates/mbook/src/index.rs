@@ -41,6 +41,9 @@ pub(crate) struct Index {
     formulas: Vec<u32>,
     /// Numbers of every resource that has a path, sorted by path.
     by_path: Vec<u32>,
+    /// Every text block and the numbers of the resources it holds, in
+    /// order; sorted by block.
+    blocks: Vec<(u32, Vec<u32>)>,
     /// Every anchor, grouped by chapter and sorted by offset inside it.
     anchors: Vec<Anchor>,
     /// Which part of `anchors` belongs to a chapter; sorted by chapter.
@@ -69,6 +72,21 @@ struct Row {
     path: String,
     size: Size,
     decoded_len: u64,
+    storage: Storage,
+}
+
+/// Where the content of a resource is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Storage {
+    /// A record of the container of its own, by its number.
+    Record(u32),
+    /// An element of a text block.
+    Held {
+        /// The number of the resource of the block.
+        block: u32,
+        /// Which of the texts of the block it is.
+        element: usize,
+    },
 }
 
 fn malformed(resource: u32, reason: &'static str) -> Error {
@@ -105,12 +123,57 @@ impl Index {
         String::from_utf8(bytes).map_err(|_| malformed(number, "the text is not UTF-8"))
     }
 
+    /// Where the content of a resource is stored; `None` for a number past
+    /// the table.
+    pub(crate) fn storage(&self, number: u32) -> Option<Storage> {
+        self.row(number).map(|row| row.storage)
+    }
+
+    /// The record of a resource that has one of its own.
+    pub(crate) fn record(&self, number: u32) -> Option<u32> {
+        match self.storage(number)? {
+            Storage::Record(record) => Some(record),
+            Storage::Held { .. } => None,
+        }
+    }
+
+    /// Splits the decoded columns of a text block into the texts it holds,
+    /// in order, each checked against the length its row declares.
+    pub(crate) fn split_block(&self, block: u32, outputs: &[TypedOutput]) -> Result<Vec<Vec<u8>>> {
+        let members = self
+            .blocks
+            .binary_search_by_key(&block, |(number, _)| *number)
+            .ok()
+            .and_then(|at| self.blocks.get(at))
+            .map(|(_, members)| members.as_slice())
+            .ok_or(Error::NoSuchResource(block))?;
+        let texts = tables::block(outputs).map_err(|reason| malformed(block, reason))?;
+        if texts.len() != members.len() {
+            return Err(malformed(
+                block,
+                "a text block holds another number of texts than its rows",
+            ));
+        }
+        let lengths_match = texts.iter().zip(members).all(|(text, &member)| {
+            let declared = self.row(member).map_or(0, |row| row.decoded_len);
+            u64::try_from(text.len()).is_ok_and(|len| len == declared)
+        });
+        if lengths_match {
+            Ok(texts)
+        } else {
+            Err(malformed(
+                block,
+                "a text in a block has another length than its row",
+            ))
+        }
+    }
+
     /// Checks the tables of a file and prepares them for lookups.
     ///
-    /// `decoded_lens` holds the decoded size of every resource, from the
+    /// `decoded_lens` holds the decoded size of every record, from the
     /// container directory.
     pub(crate) fn build(version: Version, tables: Tables, decoded_lens: &[u64]) -> Result<Self> {
-        let rows = rows(tables.resources, decoded_lens)?;
+        let (rows, blocks) = rows(tables.resources, decoded_lens)?;
         let by_path = by_path(&rows)?;
         let numbers_of = |kind| {
             (0u32..)
@@ -143,6 +206,7 @@ impl Index {
             diagrams,
             formulas,
             by_path,
+            blocks,
             anchors: Vec::new(),
             anchor_spans: Vec::new(),
         };
@@ -651,43 +715,63 @@ fn is_line_start(text: &[u8], offset: u32) -> bool {
     })
 }
 
-/// Checks the `resources` table and joins it with the container directory.
-fn rows(table: Vec<ResourceRow>, decoded_lens: &[u64]) -> Result<Vec<Row>> {
-    if table.len() != decoded_lens.len() {
-        return Err(malformed(
-            RESOURCES,
-            "the table does not have one row per resource",
-        ));
-    }
+/// The rows of the resource table, checked and joined with the container
+/// directory, and the rows every text block holds.
+type Rows = (Vec<Row>, Vec<(u32, Vec<u32>)>);
+
+/// Checks the `resources` table and joins it with the container directory:
+/// every row that no text block holds takes the next record.
+fn rows(table: Vec<ResourceRow>, decoded_lens: &[u64]) -> Result<Rows> {
+    let one_per_record = || malformed(RESOURCES, "the table does not have one row per resource");
     let mut rows = Vec::with_capacity(table.len());
-    for (number, (row, &decoded_len)) in table.into_iter().zip(decoded_lens).enumerate() {
-        let is_service = row.kind == KIND_SERVICE;
-        if is_service != (number < SERVICE_COUNT) {
-            return Err(malformed(
-                RESOURCES,
-                "kind 0 is not exactly the first five rows",
-            ));
+    let mut blocks: Vec<(u32, Vec<u32>)> = Vec::new();
+    // Whether the last text block still holds the rows that follow.
+    let mut in_run = false;
+    let mut records = (0u32..).zip(decoded_lens);
+    for (number, row) in table.into_iter().enumerate() {
+        let number = u32::try_from(number).map_err(|_| one_per_record())?;
+        let kind = check_row(number, &row)?;
+        match kind {
+            ResourceKind::TextBlock => {
+                close_run(&blocks, in_run)?;
+                blocks.push((number, Vec::new()));
+                in_run = true;
+            }
+            ResourceKind::Text
+            | ResourceKind::Diagram
+            | ResourceKind::Formula
+            | ResourceKind::ChapterAnchors => {}
+            _ => {
+                close_run(&blocks, in_run)?;
+                in_run = false;
+            }
         }
-        let kind = ResourceKind::from(row.kind);
-        // Service resources and anchor tables are found by position, the
-        // landmarks by their kind.
-        let has_path =
-            !is_service && !matches!(kind, ResourceKind::ChapterAnchors | ResourceKind::Landmarks);
-        if has_path == row.path.is_empty() {
-            return Err(malformed(
-                RESOURCES,
-                "a path is missing, or a row that takes none has one",
-            ));
-        }
-        if has_path && path::validate(&row.path).is_err() {
-            return Err(malformed(RESOURCES, "a path is not valid"));
-        }
-        if kind != ResourceKind::Picture && (row.width, row.height) != (0, 0) {
-            return Err(malformed(
-                RESOURCES,
-                "a row that is not a picture has a size",
-            ));
-        }
+        let held = in_run
+            && matches!(
+                kind,
+                ResourceKind::Text | ResourceKind::Diagram | ResourceKind::Formula
+            );
+        let (storage, decoded_len) = match blocks.last_mut() {
+            Some((block, members)) if held => {
+                let element = members.len();
+                members.push(number);
+                let storage = Storage::Held {
+                    block: *block,
+                    element,
+                };
+                (storage, u64::from(row.length))
+            }
+            _ => {
+                if row.length != 0 {
+                    return Err(malformed(
+                        RESOURCES,
+                        "a row that no text block holds has a length",
+                    ));
+                }
+                let (record, &decoded_len) = records.next().ok_or_else(one_per_record)?;
+                (Storage::Record(record), decoded_len)
+            }
+        };
         rows.push(Row {
             kind,
             path: row.path,
@@ -696,7 +780,12 @@ fn rows(table: Vec<ResourceRow>, decoded_lens: &[u64]) -> Result<Vec<Row>> {
                 height: row.height,
             },
             decoded_len,
+            storage,
         });
+    }
+    close_run(&blocks, in_run)?;
+    if records.next().is_some() {
+        return Err(one_per_record());
     }
     let followed_by_chapter = |at: usize| {
         rows.get(at + 1)
@@ -716,7 +805,54 @@ fn rows(table: Vec<ResourceRow>, decoded_lens: &[u64]) -> Result<Vec<Row>> {
     if landmarks.count() > 1 {
         return Err(malformed(RESOURCES, "more than one landmarks table"));
     }
-    Ok(rows)
+    Ok((rows, blocks))
+}
+
+/// Checks the rules of one row of the resource table that need no other
+/// row, and gives its kind.
+fn check_row(number: u32, row: &ResourceRow) -> Result<ResourceKind> {
+    let is_service = row.kind == KIND_SERVICE;
+    let is_fixed = usize::try_from(number).is_ok_and(|number| number < SERVICE_COUNT);
+    if is_service != is_fixed {
+        return Err(malformed(
+            RESOURCES,
+            "kind 0 is not exactly the first five rows",
+        ));
+    }
+    let kind = ResourceKind::from(row.kind);
+    // Service resources and anchor tables are found by position, the
+    // landmarks by their kind, a text block by the rows that follow it.
+    let has_path = !is_service
+        && !matches!(
+            kind,
+            ResourceKind::ChapterAnchors | ResourceKind::Landmarks | ResourceKind::TextBlock
+        );
+    if has_path == row.path.is_empty() {
+        return Err(malformed(
+            RESOURCES,
+            "a path is missing, or a row that takes none has one",
+        ));
+    }
+    if has_path && path::validate(&row.path).is_err() {
+        return Err(malformed(RESOURCES, "a path is not valid"));
+    }
+    if kind != ResourceKind::Picture && (row.width, row.height) != (0, 0) {
+        return Err(malformed(
+            RESOURCES,
+            "a row that is not a picture has a size",
+        ));
+    }
+    Ok(kind)
+}
+
+/// Ends the run of the last text block, which must hold a row.
+fn close_run(blocks: &[(u32, Vec<u32>)], in_run: bool) -> Result<()> {
+    match blocks.last() {
+        Some((_, members)) if in_run && members.is_empty() => {
+            Err(malformed(RESOURCES, "a text block holds nothing"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The numbers of every resource that has a path, sorted by path. Fails when
@@ -745,7 +881,7 @@ fn by_path(rows: &[Row]) -> Result<Vec<u32>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Index, Resolved};
+    use super::{Index, Resolved, Storage};
     use crate::error::{Error, ResolveError};
     use crate::format::{ANCHORS, META, RESOURCES, TOC};
     use crate::id::{ChapterId, DiagramId, FormulaId};
@@ -760,6 +896,7 @@ mod tests {
             path: path.to_owned(),
             width,
             height,
+            length: 0,
         }
     }
 
@@ -819,6 +956,52 @@ mod tests {
 
     fn index() -> Index {
         Index::build(VERSION, tables(), &LENS).unwrap()
+    }
+
+    /// The example with its two chapters in a text block at row 6.
+    fn blocked() -> Index {
+        let mut tables = tables();
+        tables.resources.insert(6, resource(7, "", 0, 0));
+        tables.resources[7].length = 279;
+        tables.resources[8].length = 101;
+        for row in &mut tables.toc {
+            row.resource += 1;
+        }
+        for row in &mut tables.anchors {
+            row.resource += 1;
+        }
+        let lens = [8, 103, 123, 77, 72, 18_000, 400, 42_000];
+        Index::build(VERSION, tables, &lens).unwrap()
+    }
+
+    #[test]
+    fn a_held_chapter_is_stored_in_its_block_and_has_no_record() {
+        let index = blocked();
+        assert_eq!(
+            [6, 7, 8, 9].map(|number| index.storage(number)),
+            [
+                Some(Storage::Record(6)),
+                Some(Storage::Held {
+                    block: 6,
+                    element: 0
+                }),
+                Some(Storage::Held {
+                    block: 6,
+                    element: 1
+                }),
+                Some(Storage::Record(7)),
+            ]
+        );
+        assert_eq!([7, 9].map(|number| index.record(number)), [None, Some(7)]);
+        assert_eq!(index.storage(10), None);
+    }
+
+    #[test]
+    fn only_a_text_block_can_be_split() {
+        assert!(matches!(
+            blocked().split_block(7, &[]),
+            Err(Error::NoSuchResource(7))
+        ));
     }
 
     /// The table and the rule a changed example is rejected for.

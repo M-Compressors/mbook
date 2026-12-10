@@ -119,8 +119,13 @@ fn kind_codes_five_and_six_are_the_diagram_and_the_formula() {
 }
 
 #[test]
+fn kind_code_seven_is_a_text_block() {
+    assert_eq!(ResourceKind::from(7), ResourceKind::TextBlock);
+}
+
+#[test]
 fn an_undefined_kind_code_is_kept() {
-    assert_eq!(ResourceKind::from(7), ResourceKind::Unknown(7));
+    assert_eq!(ResourceKind::from(8), ResourceKind::Unknown(8));
 }
 
 #[test]

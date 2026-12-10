@@ -48,12 +48,16 @@ every resource is exactly one ordinary OpenZL frame.
   storing pictures uncompressed next to compressed text.
 - Harder: matching the text compression of a solid archive.
 - Harder: third-party implementations must implement the `MOZFRM` layout.
-- To revisit: a shared text dictionary
-  ([Future possibilities](../0001-mbook-format.md#future-possibilities)), and
-  the container's default limits, which are too small for picture-heavy books.
+- Revisited: the text compression lost to independent frames is recovered
+  by text blocks ([ADR-0012](0012-text-blocks.md)), not by a shared
+  dictionary.
+- To revisit: the container's default limits, which are too small for
+  picture-heavy books.
 
 ## Action items
 
 1. [ ] Wrap `FramedSeekReader` and `FramedWriter` in `mbook`.
 2. [ ] Choose and document mbook's own `FramingConfig` limits.
-3. [ ] Measure text compression per chapter against a solid frame on real books.
+3. [x] Measure text compression per chapter against a solid frame on real
+   books: 10–12% on two converted books, up to 50% for short chapters
+   ([ADR-0012](0012-text-blocks.md)).

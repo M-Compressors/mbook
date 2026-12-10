@@ -16,9 +16,11 @@ use tempfile::tempdir;
 /// The example book as a checked-in file, for the tests that only read.
 const FIXTURE: &[u8] = include_bytes!("../fixtures/example.mbook");
 
+/// A book as the bytes of a file without text blocks, the layout these
+/// tests describe; `blocks.rs` tests the layout with them.
 fn written(book: &Book) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    book.write(&mut bytes)?;
+    book.write_with(&mut bytes, &sample::flat())?;
     Ok(bytes)
 }
 
@@ -32,13 +34,20 @@ fn names(folder: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// The example book written with the default options, as a checked-in file.
+const BLOCKED_FIXTURE: &[u8] = include_bytes!("../fixtures/example-blocks.mbook");
+
 /// Run with `cargo test --test format -- --ignored regenerate` after a
 /// deliberate change of what the writer produces.
 #[test]
-#[ignore = "rewrites the checked-in fixture"]
+#[ignore = "rewrites the checked-in fixtures"]
 fn regenerate_the_fixture() -> Result<()> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/example.mbook");
-    std::fs::write(path, sample::bytes()?)?;
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    std::fs::write(format!("{folder}/example.mbook"), sample::bytes()?)?;
+    std::fs::write(
+        format!("{folder}/example-blocks.mbook"),
+        sample::blocked_bytes()?,
+    )?;
     Ok(())
 }
 
@@ -46,6 +55,15 @@ fn regenerate_the_fixture() -> Result<()> {
 fn the_writer_still_produces_the_checked_in_file() -> Result<()> {
     assert!(
         sample::bytes()? == FIXTURE,
+        "run the regenerate test if this is intended"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_writer_still_produces_the_checked_in_file_with_text_blocks() -> Result<()> {
+    assert!(
+        sample::blocked_bytes()? == BLOCKED_FIXTURE,
         "run the regenerate test if this is intended"
     );
     Ok(())

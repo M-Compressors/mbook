@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use mbook::{Book, Landmark};
+use mbook::{Book, Landmark, WriteOptions};
 
 /// The type the tests of the reader return.
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -57,7 +57,11 @@ pub(super) fn write_marked_book(
             .map(|(kind, title, href)| Landmark::new(*kind, *title, href))
             .collect(),
     )?;
-    book.save(path)?;
+    // Tests damage a book one frame at a time, so every chapter has a frame
+    // of its own instead of sharing a text block.
+    let mut options = WriteOptions::default();
+    options.text_block_size = 0;
+    book.write_with(std::fs::File::create(path)?, &options)?;
     Ok(())
 }
 

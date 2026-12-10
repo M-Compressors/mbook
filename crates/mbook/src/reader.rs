@@ -5,8 +5,7 @@ use crate::container;
 use crate::error::{Error, ResolveError, Result};
 use crate::format::{ANCHORS, CONTAINER_MAGIC, FORMAT, META, RESOURCES, SERVICE_COUNT, TOC};
 use crate::id::{ChapterId, DiagramId, FormulaId, PictureId};
-use crate::index::Index;
-use crate::index::Resolved;
+use crate::index::{Index, Resolved, Storage};
 use crate::meta::Meta;
 use crate::options::{Limits, ReadOptions};
 use crate::types::{
@@ -24,7 +23,9 @@ use std::path::Path;
 /// Opening a reader reads the directory of the file and its five small
 /// tables: enough for the title, the cover and the contents. Each chapter,
 /// picture, diagram and formula, and the anchor table of each chapter, is
-/// read and decoded when it is asked for.
+/// read and decoded when it is asked for. A chapter that a text block holds
+/// is read by decoding the block; the reader keeps the last block it
+/// decoded, so the next chapter of the same block costs no decoding.
 ///
 /// Methods that only look into the tables take `&self` and do no I/O. Methods
 /// that touch the source start with `read_` and take `&mut self`.
@@ -59,6 +60,8 @@ pub struct BookReader<R> {
     /// The checked tables.
     index: Index,
     limits: Limits,
+    /// The last text block decoded: its number and the texts it holds.
+    block: Option<(u32, Vec<Vec<u8>>)>,
 }
 
 impl BookReader<File> {
@@ -153,6 +156,7 @@ impl<R: Read + Seek> BookReader<R> {
             directory,
             index,
             limits,
+            block: None,
         })
     }
 
@@ -394,7 +398,7 @@ impl<R: Read + Seek> BookReader<R> {
         let Some(table) = self.index.anchor_table(number) else {
             return Ok(Vec::new());
         };
-        let outputs = read_outputs(&mut self.decoder, &mut self.source, &self.directory, table)?;
+        let outputs = self.read_outputs(table)?;
         self.index.read_extra_anchors(number, table, &outputs)
     }
 
@@ -424,7 +428,7 @@ impl<R: Read + Seek> BookReader<R> {
         let Some(table) = self.index.landmarks_table() else {
             return Ok(Vec::new());
         };
-        let outputs = read_outputs(&mut self.decoder, &mut self.source, &self.directory, table)?;
+        let outputs = self.read_outputs(table)?;
         self.index.read_landmarks(table, &outputs)
     }
 
@@ -527,7 +531,8 @@ impl<R: Read + Seek> BookReader<R> {
             ..
         } = self;
         Book::assemble(index, |number| {
-            read_outputs(decoder, source, directory, number)
+            let record = index.record(number).ok_or(Error::NoSuchResource(number))?;
+            read_record(decoder, source, directory, record)
         })
     }
 
@@ -537,21 +542,47 @@ impl<R: Read + Seek> BookReader<R> {
         self.source
     }
 
-    /// Reads one resource that must decode to a single serial output.
+    /// Reads one resource that must decode to a single serial output, from
+    /// its own record or from the text block that holds it.
     fn read_serial(&mut self, number: u32) -> Result<Vec<u8>> {
-        let outputs = read_outputs(&mut self.decoder, &mut self.source, &self.directory, number)?;
-        container::serial(number, outputs)
+        let Some(Storage::Held { block, element }) = self.index.storage(number) else {
+            let outputs = self.read_outputs(number)?;
+            return container::serial(number, outputs);
+        };
+        if self
+            .block
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != block)
+        {
+            let outputs = self.read_outputs(block)?;
+            self.block = Some((block, self.index.split_block(block, &outputs)?));
+        }
+        let text = self
+            .block
+            .as_ref()
+            .and_then(|(_, texts)| texts.get(element))
+            .cloned();
+        Ok(text.unwrap_or_default())
+    }
+
+    /// Reads and decodes a resource that has a record of its own.
+    fn read_outputs(&mut self, number: u32) -> Result<Vec<TypedOutput>> {
+        let record = self
+            .index
+            .record(number)
+            .ok_or(Error::NoSuchResource(number))?;
+        read_record(&mut self.decoder, &mut self.source, &self.directory, record)
     }
 }
 
-/// Reads and decodes one resource.
-fn read_outputs<R: Read + Seek>(
+/// Reads and decodes one record of the container.
+fn read_record<R: Read + Seek>(
     decoder: &mut FramedDecompressor,
     source: &mut R,
     directory: &FramedIndex,
-    number: u32,
+    record: u32,
 ) -> Result<Vec<TypedOutput>> {
-    let at = usize::try_from(number).unwrap_or(usize::MAX);
+    let at = usize::try_from(record).unwrap_or(usize::MAX);
     decoder
         .read_indexed_resource(source, directory, at)
         .map(|resource| resource.outputs)

@@ -91,6 +91,12 @@ three plain fields.
   `Destination::ExtraAnchor`.
 - **`buffered` waits for the end of the stream** before anything can be shown,
   because the directory is at the end of the file.
+- **A chapter in a text block costs its block.** Showing one chapter decodes
+  up to 256 KiB of text by default, a fraction of a millisecond, and a
+  damaged block loses every chapter it holds.
+- **Files written with the defaults are not read by mbook 0.3.10 and
+  earlier,** which expect one row of the resource table per record. Writing
+  with `text_block_size` zero gives files they read.
 
 ## Rationale and alternatives
 
@@ -120,6 +126,12 @@ three plain fields.
 | Moving a resource to another path | Remove and add | A `rename` that rewrites links | The crate would start editing chapter text it was given. |
 | Helpers | Established crates for mechanisms; own code for the rules of the format | Hand-written cursors, decoders and temporary files | Less code to test and to keep correct; the exception is listed under [Dependencies and features](#dependencies-and-features). |
 | mopenzl in the API | Hidden behind `Error::Container` and `Limits` | Re-exporting `FramedError` and `FramingConfig` | A mopenzl major version would become an mbook major version. |
+| Text compressed across chapters | Text blocks ([ADR-0012](../rfcs/adr/0012-text-blocks.md)), on by default | A Zstandard dictionary trained on each book | Measured on two books: the dictionary is stored next to the text it repeats and made books with large chapters 2–10% larger. Training needs a crate: `ruzstd` 0.9.1 (`dict_builder`) was ruled out, as it is random, took 100 s for 600 KB and returned 2 KiB whatever the size asked; `zstd` (libzstd's ZDICT) builds C code; mopenzl and mzstd do not train. |
+| | | Chapters as several inputs of one frame | OpenZL compresses each input on its own: −0% to −2%. One string column shares one window. |
+| Size of a text block | `WriteOptions::text_block_size`, 256 KiB by default | A size fixed in the crate | The trade between size and decoding time belongs to the application; 256 KiB decodes in under 0.2 ms. Decided by the format author on 2026-12-10. |
+| Default of text blocks | On | Off | Decided by the format author on 2026-12-10, accepting that earlier readers refuse such files. |
+| Reading a chapter of a block | The reader keeps the last block it decoded | Decoding the block for every chapter; keeping every block | Reading in order decodes each block once, and memory stays bounded by one resource. |
+| A chapter larger than a block | A block of its own | A frame of its own | A block holds the run of rows after it, so a chapter between two blocks would be held by the first. |
 
 ## Prior art
 
@@ -150,6 +162,7 @@ The questions raised by the first draft were settled by the format author on
 | Where do the names of such lines come from? | From anchor definitions in the text of the chapter ([ADR-0009](../rfcs/adr/0009-anchor-definitions.md)). |
 | Can a book list its notable places? | Yes, as landmarks in an optional table ([ADR-0010](../rfcs/adr/0010-landmarks.md)). |
 | Can a book carry diagrams and formulas as text? | Yes, as resources shown like pictures ([ADR-0011](../rfcs/adr/0011-diagrams-and-formulas.md)); decided on 2026-11-22. |
+| Are chapters compressed together? | Yes, in text blocks of up to 256 KiB by default, set by `WriteOptions::text_block_size` ([ADR-0012](../rfcs/adr/0012-text-blocks.md)); decided on 2026-12-10, the format details and the names `text_block_size` and `ResourceKind::TextBlock` on 2026-12-11. |
 
 The change required from mopenzl
 ([Required from mopenzl](#required-from-mopenzl)) is a dependency, not an open

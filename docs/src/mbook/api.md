@@ -24,8 +24,8 @@ pub struct Version { pub major: u8, pub minor: u8 }
 pub struct ChapterEntry<'a> {
     pub id: ChapterId,
     pub path: &'a str,
-    pub decoded_len: u64,                    // from the container directory
-}
+    pub decoded_len: u64,                    // from the container directory, or from
+}                                            // the resource table in a text block
 pub struct PictureEntry<'a> {
     pub id: PictureId,
     pub path: &'a str,
@@ -49,7 +49,8 @@ pub enum Destination {
 
 // The raw resource table, for tools that list a file.
 pub enum ResourceKind {                      // non-exhaustive
-    Service, Text, Picture, ChapterAnchors, Landmarks, Diagram, Formula, Unknown(u8),
+    Service, Text, Picture, ChapterAnchors, Landmarks, Diagram, Formula, TextBlock,
+    Unknown(u8),
 }
 pub struct Resource<'a> {
     pub number: u32,
@@ -178,12 +179,16 @@ impl<R: Read + Seek> BookReader<R> {
 | `read_extra_anchors` | The anchor table of one chapter; nothing when it has none | I/O; a damaged frame; the table is not of the defined shape or breaks a rule of [Chapter anchor tables](../rfcs/0001-mbook-format.md#chapter-anchor-tables); the id came from another book. |
 | `read_landmarks` | The landmarks table; nothing when the book has none | I/O; a damaged frame; the table is not of the defined shape or breaks a rule of [Landmarks](../rfcs/0001-mbook-format.md#landmarks-1). |
 | `read_resolve` | That table, and only when the fragment is not the anchor of a heading | `Error::Unresolved` when the destination is unresolved; otherwise as `read_extra_anchors`. |
-| `read_chapter`, `read_picture` | One record | I/O; a damaged frame; the resource exceeds its limit; the text is not UTF-8, or a stored position in it is not at the start of a line; the id came from another book. |
-| `read_diagram`, `read_formula` | One record | I/O; a damaged frame; the resource exceeds its limit; the source is not UTF-8; the id came from another book. |
+| `read_chapter`, `read_picture` | One record: its own, or the text block that holds the chapter, unless that block was the last one read | I/O; a damaged frame; the resource exceeds its limit; the text is not UTF-8, or a stored position in it is not at the start of a line; the text block that holds it is not of the defined shape or breaks a rule of [Text blocks](../rfcs/0001-mbook-format.md#text-blocks-1); the id came from another book. |
+| `read_diagram`, `read_formula` | One record, as for a chapter | I/O; a damaged frame; the resource exceeds its limit; the source is not UTF-8; its text block breaks a rule; the id came from another book. |
 | `load` | Every text, picture, diagram, formula and anchor table record, and the landmarks | As above, for any resource; an extra anchor is not at the start of a line; or the decoded book exceeds the file limit. |
 
 - An error in one resource does not poison the reader; other resources can
-  still be read.
+  still be read. An error in a text block is an error of every resource it
+  holds.
+- The reader keeps the texts of the last text block it decoded, so reading
+  the chapters of a block one after another decodes the block once. Its
+  memory is bounded by `max_resource_bytes`.
 - `resolve` takes the destination after the Markdown parser has processed
   escapes and entities, and applies the steps of RFC 0001. With
   `read_resolve` it is all a reading application needs for links and
@@ -456,7 +461,12 @@ pub struct Limits {
     pub max_file_bytes: u64,
 }
 #[non_exhaustive] pub struct ReadOptions  { pub limits: Limits }
-#[non_exhaustive] pub struct WriteOptions { pub level: Option<i32>, pub limits: Limits }
+#[non_exhaustive]
+pub struct WriteOptions {
+    pub level: Option<i32>,
+    pub text_block_size: u64,       // 256 KiB by default; 0 writes no text blocks
+    pub limits: Limits,
+}
 ```
 
 `Limits` are applied before allocating, as RFC 0001 requires of readers. They
@@ -475,6 +485,14 @@ replace the mopenzl defaults, which are too small for picture-heavy books.
   the decoded size of a book that `Book::read` or `BookReader::load` builds.
 - `WriteOptions::level` outside the range of the compressor is brought into
   that range.
+- `WriteOptions::text_block_size` is the largest decoded size of a
+  [text block](../rfcs/0001-mbook-format.md#text-blocks-1). The writer packs
+  consecutive chapters into blocks of up to that size, and the diagrams and
+  formulas into blocks of their own after the pictures; a chapter larger than
+  the size is a block of its own. The size is never larger than
+  `max_resource_bytes`. Zero gives every chapter, diagram and formula a frame
+  of its own, and the file is then written byte for byte as before text
+  blocks existed.
 
 ## Errors
 

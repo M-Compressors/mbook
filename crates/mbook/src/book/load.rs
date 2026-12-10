@@ -4,9 +4,10 @@ use super::{Book, Chapter, Diagram, Formula, Landmark, Picture, Toc, TocItem};
 use crate::container;
 use crate::error::{Error, Result};
 use crate::format::{CONTAINER_MAGIC, FORMAT, SERVICE_COUNT};
-use crate::index::Index;
+use crate::index::{Index, Storage};
 use crate::options::ReadOptions;
 use mopenzl::TypedOutput;
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::path::Path;
 
@@ -82,9 +83,10 @@ impl Book {
         };
         let index = Index::from_outputs(version, [meta, table, toc, anchors], &decoded_lens)?;
         Self::assemble(&index, |number| {
-            // Every resource is asked for once, so its outputs can be moved.
-            let outputs = usize::try_from(number)
-                .ok()
+            // Every record is asked for once, so its outputs can be moved.
+            let outputs = index
+                .record(number)
+                .and_then(|record| usize::try_from(record).ok())
                 .and_then(|at| contents.get_mut(at))
                 .map(std::mem::take);
             Ok(outputs.unwrap_or_default())
@@ -92,21 +94,29 @@ impl Book {
     }
 
     /// Builds the model from checked tables. `outputs` gives the decoded
-    /// content of a resource by its number.
+    /// content of a resource that has a record of its own, by its number;
+    /// it is asked for each one once.
     pub(crate) fn assemble(
         index: &Index,
-        mut outputs: impl FnMut(u32) -> Result<Vec<TypedOutput>>,
+        outputs: impl FnMut(u32) -> Result<Vec<TypedOutput>>,
     ) -> Result<Self> {
+        let mut contents = Contents {
+            index,
+            outputs,
+            blocks: HashMap::new(),
+        };
         let mut book = Self::empty(index.meta().clone());
         for entry in index.chapters() {
             let number = entry.id.number();
             // The table of a chapter is the resource before it.
             let table = index.anchor_table(number);
             let extra_anchors = match table {
-                Some(table) => index.read_extra_anchors(number, table, &outputs(table)?)?,
+                Some(table) => {
+                    index.read_extra_anchors(number, table, &contents.outputs(table)?)?
+                }
                 None => Vec::new(),
             };
-            let text = index.text(number, container::serial(number, outputs(number)?)?)?;
+            let text = index.text(number, contents.serial(number)?)?;
             if let Some(table) = table {
                 Index::check_extra_positions(table, &extra_anchors, &text)?;
             }
@@ -125,12 +135,12 @@ impl Book {
             book.place_picture(Picture {
                 path: entry.path.to_owned(),
                 size: entry.size,
-                data: container::serial(number, outputs(number)?)?,
+                data: contents.serial(number)?,
             });
         }
         for entry in index.diagrams() {
             let number = entry.id.number();
-            let source = Index::source(number, container::serial(number, outputs(number)?)?)?;
+            let source = Index::source(number, contents.serial(number)?)?;
             book.place_diagram(Diagram {
                 path: entry.path.to_owned(),
                 source,
@@ -138,7 +148,7 @@ impl Book {
         }
         for entry in index.formulas() {
             let number = entry.id.number();
-            let source = Index::source(number, container::serial(number, outputs(number)?)?)?;
+            let source = Index::source(number, contents.serial(number)?)?;
             book.place_formula(Formula {
                 path: entry.path.to_owned(),
                 source,
@@ -152,7 +162,7 @@ impl Book {
                 .collect(),
         );
         if let Some(table) = index.landmarks_table() {
-            for entry in index.read_landmarks(table, &outputs(table)?)? {
+            for entry in index.read_landmarks(table, &contents.outputs(table)?)? {
                 let position = entry.position;
                 let chapter = index
                     .chapter(position.chapter)
@@ -181,6 +191,40 @@ impl Book {
             }
         }
         Ok(book)
+    }
+}
+
+/// The decoded content of the resources of a book, read once each.
+struct Contents<'a, F> {
+    index: &'a Index,
+    /// The decoded outputs of a resource that has a record of its own.
+    outputs: F,
+    /// The texts of every text block decoded so far, taken one by one.
+    blocks: HashMap<u32, Vec<Vec<u8>>>,
+}
+
+impl<F: FnMut(u32) -> Result<Vec<TypedOutput>>> Contents<'_, F> {
+    /// The decoded outputs of a resource that has a record of its own.
+    fn outputs(&mut self, number: u32) -> Result<Vec<TypedOutput>> {
+        (self.outputs)(number)
+    }
+
+    /// The content of a resource that decodes to one serial output: its own
+    /// record, or its element of the text block that holds it.
+    fn serial(&mut self, number: u32) -> Result<Vec<u8>> {
+        let Some(Storage::Held { block, element }) = self.index.storage(number) else {
+            return container::serial(number, self.outputs(number)?);
+        };
+        if !self.blocks.contains_key(&block) {
+            let texts = self.index.split_block(block, &self.outputs(block)?)?;
+            self.blocks.insert(block, texts);
+        }
+        let text = self
+            .blocks
+            .get_mut(&block)
+            .and_then(|texts| texts.get_mut(element))
+            .map(std::mem::take);
+        Ok(text.unwrap_or_default())
     }
 }
 

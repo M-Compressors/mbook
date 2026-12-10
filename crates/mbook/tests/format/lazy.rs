@@ -4,7 +4,7 @@
 //! one resource is decoded at a time. These tests count the bytes a reader
 //! takes from a book far larger than its tables.
 
-use mbook::{Book, BookReader, Result};
+use mbook::{Book, BookReader, Result, WriteOptions};
 use std::cell::Cell;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::rc::Rc;
@@ -58,14 +58,17 @@ fn chapter_text(number: u64) -> String {
     text
 }
 
-/// A book of [`CHAPTERS`] chapters of [`CHAPTER_LEN`] bytes each.
-fn large_book() -> Result<Vec<u8>> {
+/// A book of [`CHAPTERS`] chapters of [`CHAPTER_LEN`] bytes each, in text
+/// blocks of up to `block_size` bytes; none when it is zero.
+fn large_book(block_size: u64) -> Result<Vec<u8>> {
     let mut book = Book::new("A long book", "en")?;
     for number in 0..CHAPTERS {
         book.add_chapter(format!("ch{number:02}.md"), chapter_text(number))?;
     }
+    let mut options = WriteOptions::default();
+    options.text_block_size = block_size;
     let mut file = Vec::new();
-    book.write(&mut file)?;
+    book.write_with(&mut file, &options)?;
     Ok(file)
 }
 
@@ -79,9 +82,16 @@ struct Counted {
     read: Rc<Cell<u64>>,
 }
 
-/// The large book, with a counter of the bytes read from it.
+/// The large book, each chapter in a frame of its own, with a counter of the
+/// bytes read from it.
 fn counted() -> Result<Counted> {
-    let file = large_book()?;
+    counted_in_blocks(0)
+}
+
+/// The large book in text blocks of up to `block_size` bytes, with a
+/// counter of the bytes read from it.
+fn counted_in_blocks(block_size: u64) -> Result<Counted> {
+    let file = large_book(block_size)?;
     let len = u64::try_from(file.len()).unwrap_or(u64::MAX);
     let read = Rc::new(Cell::new(0));
     let source = Counting {
@@ -157,6 +167,63 @@ fn reading_a_chapter_reads_that_chapter_and_no_other() -> Result<()> {
 #[test]
 fn reading_every_chapter_once_reads_the_file_about_once() -> Result<()> {
     let Counted { source, len, read } = counted()?;
+    let mut reader = BookReader::new(source)?;
+    let chapters: Vec<_> = reader.chapters().map(|chapter| chapter.id).collect();
+
+    for chapter in chapters {
+        reader.read_chapter(chapter)?;
+    }
+
+    assert!(
+        read.get() < len + len / 10,
+        "{} bytes were read from a file of {len}",
+        read.get()
+    );
+    Ok(())
+}
+
+/// Four chapters to a block.
+const BLOCK_SIZE: u64 = 4 * 66 * 1024;
+
+#[test]
+fn reading_a_chapter_of_a_text_block_reads_that_block_and_no_other() -> Result<()> {
+    let Counted { source, len, read } = counted_in_blocks(BLOCK_SIZE)?;
+    let mut reader = BookReader::new(source)?;
+    let Some(chapter) = reader.chapters().nth(17).map(|chapter| chapter.id) else {
+        panic!("the book has thirty-two chapters");
+    };
+    let opened = read.get();
+
+    let text = reader.read_chapter(chapter)?;
+
+    assert_eq!(text, chapter_text(17));
+    let taken = read.get() - opened;
+    // A block of four chapters is an eighth of the file.
+    assert!(
+        taken < 2 * len / 8,
+        "{taken} of {len} bytes were read for one chapter"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_next_chapter_of_the_same_block_reads_nothing_more() -> Result<()> {
+    let Counted { source, read, .. } = counted_in_blocks(BLOCK_SIZE)?;
+    let mut reader = BookReader::new(source)?;
+    let chapters: Vec<_> = reader.chapters().map(|chapter| chapter.id).collect();
+    reader.read_chapter(chapters[16])?;
+    let after_first = read.get();
+
+    let text = reader.read_chapter(chapters[17])?;
+
+    assert_eq!(text, chapter_text(17));
+    assert_eq!(read.get(), after_first);
+    Ok(())
+}
+
+#[test]
+fn reading_every_chapter_of_a_book_in_blocks_reads_the_file_about_once() -> Result<()> {
+    let Counted { source, len, read } = counted_in_blocks(BLOCK_SIZE)?;
     let mut reader = BookReader::new(source)?;
     let chapters: Vec<_> = reader.chapters().map(|chapter| chapter.id).collect();
 

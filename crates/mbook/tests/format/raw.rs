@@ -126,6 +126,54 @@ impl Raw {
         }
     }
 
+    /// The example book with its two chapters in one text block: the block
+    /// is resource 6, the chapters 7 and 8, and the resource table has a
+    /// length column. The container holds eight records for ten rows.
+    pub(crate) fn blocked() -> Self {
+        Self::example().with(|raw| {
+            raw.insert_row(6, 7);
+            let len = |text: &str| u32::try_from(text.len()).unwrap_or(u32::MAX);
+            raw.tables[RESOURCES].push(Column::Words(vec![
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                len(CH01),
+                len(CH02),
+                0,
+            ]));
+            raw.contents
+                .splice(1..3, [Content::Table(vec![Column::text(&[CH01, CH02])])]);
+        })
+    }
+
+    /// The values of the length column of the resource table.
+    pub(crate) fn lengths_mut(&mut self) -> &mut Vec<u32> {
+        self.tables[RESOURCES][4].words_mut()
+    }
+
+    /// Inserts a row of `kind`, with no path, no size and no length, at
+    /// `at`, which makes every later resource move up by one. The numbers
+    /// stored in the contents and in the anchors of headings follow. The
+    /// content of the resource, if it has a record, is the caller's to add.
+    pub(crate) fn insert_row(&mut self, at: usize, kind: u8) {
+        let table = &mut self.tables[RESOURCES];
+        table[0].bytes_mut().insert(at, kind);
+        table[1].text_mut().insert(at, String::new());
+        for column in &mut table[2..] {
+            column.words_mut().insert(at, 0);
+        }
+        let moved = u32::try_from(at).unwrap_or(u32::MAX);
+        for (table, column) in [(TOC, 2), (ANCHORS, 0)] {
+            for number in self.tables[table][column].words_mut() {
+                *number += u32::from(*number >= moved);
+            }
+        }
+    }
+
     /// Changes the file and gives it back.
     pub(crate) fn with(mut self, change: impl FnOnce(&mut Self)) -> Self {
         change(&mut self);
@@ -137,8 +185,9 @@ impl Raw {
         let table = &mut self.tables[RESOURCES];
         table[0].bytes_mut().push(kind);
         table[1].text_mut().push(path.to_owned());
-        table[2].words_mut().push(0);
-        table[3].words_mut().push(0);
+        for column in &mut table[2..] {
+            column.words_mut().push(0);
+        }
         self.contents.push(content.to_vec().into());
     }
 

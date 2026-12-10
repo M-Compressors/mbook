@@ -265,7 +265,7 @@ The format and the APIs are drafts and may still change.
 | Part | State | What is known |
 | --- | --- | --- |
 | File format 1.0 | Draft | [RFC 0001][format] and its [decision records][adr]. |
-| `mbook` | Complete; on [crates.io](https://crates.io/crates/mbook) | Implements the whole of RFC 0001 and of [its API][lib-api]: lazy reading, loading into memory, creating, editing, checking and writing, including chapter anchor tables and diagram and formula sources. Tested against files built by hand and against real AVIF pictures. |
+| `mbook` | Complete; on [crates.io](https://crates.io/crates/mbook) | Implements the whole of RFC 0001 and of [its API][lib-api]: lazy reading, loading into memory, creating, editing, checking and writing, including chapter anchor tables, diagram and formula sources and text blocks. Tested against files built by hand and against real AVIF pictures. |
 | `mbook-converter` | Working; on [crates.io](https://crates.io/crates/mbook-converter) | Implements [its API][converter-api]. Tested against sources its tests build in memory, not yet against a collection of real books. The limits of each format are in [its conversion rules][converter-status]. |
 | `mbook-ui` | First version | Everything listed under [The application](#the-application). Tested in headless windows and on macOS with an imported book. The Android build, on the platform of gpui-mobile, starts and shows the library on a phone; picking, exporting and sharing books there are untried. Remaining platform and accessibility checks are on [its status page][app-status]. |
 

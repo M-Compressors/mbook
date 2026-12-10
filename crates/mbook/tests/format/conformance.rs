@@ -2,7 +2,7 @@
 //! they do not depend on the writer of this crate.
 
 use crate::raw::{ANCHORS, Column, META, RESOURCES, Raw, TOC};
-use crate::texts::{CH01, CH02, DIAGRAM, FORMULA, figure_offset, station_offset};
+use crate::texts::{CH01, CH02, DIAGRAM, FORMULA, ROTATED, figure_offset, station_offset};
 use mbook::{
     Book, BookReader, Destination, Error, ResolveError, ResourceKind, Result, Size, Toc, Version,
 };
@@ -802,6 +802,240 @@ fn a_loaded_source_that_breaks_a_rule_is_reported_when_the_book_is_checked() -> 
                 ProblemKind::ForbiddenCharacter('\r')
             ),
         ]
+    );
+    Ok(())
+}
+
+// Text blocks.
+
+/// The reason a file is rejected for when it is opened.
+fn rejection(raw: &Raw) -> Result<(u32, &'static str)> {
+    match open(raw) {
+        Err(Error::Malformed { resource, reason }) => Ok((resource, reason)),
+        Ok(_) => panic!("the file must be rejected"),
+        Err(other) => Err(other),
+    }
+}
+
+/// The reason reading the first chapter fails for.
+fn chapter_failure(raw: &Raw) -> Result<(u32, &'static str)> {
+    let mut reader = open(raw)?;
+    let Some(first) = reader.chapters().next().map(|chapter| chapter.id) else {
+        panic!("the example has chapters");
+    };
+    match reader.read_chapter(first) {
+        Err(Error::Malformed { resource, reason }) => Ok((resource, reason)),
+        Ok(_) => panic!("the chapter must not be read"),
+        Err(other) => Err(other),
+    }
+}
+
+#[test]
+fn chapters_in_a_text_block_read_like_chapters_of_their_own() -> Result<()> {
+    let mut reader = open(&Raw::blocked())?;
+    let chapters: Vec<_> = reader
+        .chapters()
+        .map(|chapter| (chapter.id.number(), chapter.decoded_len))
+        .collect();
+    let len = |text: &str| u64::try_from(text.len()).unwrap_or(u64::MAX);
+    assert_eq!(chapters, [(7, len(CH01)), (8, len(CH02))]);
+    let ids: Vec<_> = reader.chapters().map(|chapter| chapter.id).collect();
+    let mut texts = Vec::new();
+    for id in ids {
+        texts.push(reader.read_chapter(id)?);
+    }
+    assert_eq!(texts, [CH01, CH02]);
+    Ok(())
+}
+
+#[test]
+fn a_text_block_is_listed_with_its_kind() -> Result<()> {
+    let reader = open(&Raw::blocked())?;
+    let kinds: Vec<_> = reader.resources().skip(5).map(|row| row.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ResourceKind::Picture,
+            ResourceKind::TextBlock,
+            ResourceKind::Text,
+            ResourceKind::Text,
+            ResourceKind::Picture,
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_book_in_a_text_block_loads_like_the_same_book_without_one() -> Result<()> {
+    let blocked = Book::read(bytes(&Raw::blocked())?.as_slice())?;
+    let flat = Book::read(bytes(&Raw::example())?.as_slice())?;
+    assert_eq!(blocked, flat);
+    assert_eq!(open(&Raw::blocked())?.load()?, flat);
+    Ok(())
+}
+
+#[test]
+fn the_picture_after_a_text_block_is_read_from_its_own_record() -> Result<()> {
+    let mut reader = open(&Raw::blocked())?;
+    let Some(figure) = reader
+        .find_picture("img/fig-1.avif")
+        .map(|picture| picture.id)
+    else {
+        panic!("the example has a figure");
+    };
+    assert_eq!(figure.number(), 9);
+    assert_eq!(reader.read_picture(figure)?, ROTATED);
+    Ok(())
+}
+
+#[test]
+fn a_text_block_that_holds_nothing_is_rejected() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| raw.insert_row(6, 7));
+    assert_eq!(rejection(&raw)?, (2, "a text block holds nothing"));
+    Ok(())
+}
+
+#[test]
+fn a_text_block_at_the_end_of_the_table_that_holds_nothing_is_rejected() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| {
+        raw.push_resource(7, "", b"");
+    });
+    assert_eq!(rejection(&raw)?, (2, "a text block holds nothing"));
+    Ok(())
+}
+
+#[test]
+fn a_length_in_a_row_that_no_block_holds_is_rejected() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| raw.lengths_mut()[9] = 1);
+    assert_eq!(
+        rejection(&raw)?,
+        (2, "a row that no text block holds has a length")
+    );
+    Ok(())
+}
+
+#[test]
+fn held_rows_that_also_have_records_are_rejected() -> Result<()> {
+    // The chapters are held by the block and stored on their own as well.
+    let raw = Raw::blocked().with(|raw| {
+        raw.contents
+            .insert(2, crate::raw::Content::Serial(CH01.as_bytes().to_vec()));
+    });
+    assert_eq!(
+        rejection(&raw)?,
+        (2, "the table does not have one row per resource")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_block_without_the_records_of_its_rows_is_rejected() -> Result<()> {
+    // A block row in the example, whose chapters keep records of their own.
+    let raw = changed(|raw| raw.insert_row(6, 7));
+    assert_eq!(
+        rejection(&raw)?,
+        (2, "the table does not have one row per resource")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_table_without_lengths_gives_held_chapters_no_text() -> Result<()> {
+    // Without the column, both chapters are declared empty, so the contents
+    // row inside the first chapter lies past its end.
+    let raw = Raw::blocked().with(|raw| {
+        raw.tables[RESOURCES].pop();
+    });
+    assert_eq!(
+        rejection(&raw)?,
+        (ANCHORS_TABLE, "an offset is past the end of its chapter")
+    );
+    Ok(())
+}
+
+/// The number of the `anchors` table, which is checked before `toc`.
+const ANCHORS_TABLE: u32 = 4;
+
+#[test]
+fn a_text_in_a_block_of_another_length_fails_only_its_block() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| raw.lengths_mut()[8] += 1);
+    assert_eq!(
+        chapter_failure(&raw)?,
+        (6, "a text in a block has another length than its row")
+    );
+    let mut reader = open(&raw)?;
+    assert!(reader.read_cover()?.is_some());
+    Ok(())
+}
+
+#[test]
+fn a_block_with_another_number_of_texts_fails_on_reading() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| {
+        raw.table_mut(6)[0] = Column::text(&[CH01, CH02, "# Three\n"]);
+    });
+    assert_eq!(
+        chapter_failure(&raw)?,
+        (
+            6,
+            "a text block holds another number of texts than its rows"
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn a_block_that_is_not_a_string_column_fails_on_reading() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| {
+        raw.table_mut(6)[0] = Column::Words(vec![1, 2]);
+    });
+    assert_eq!(
+        chapter_failure(&raw)?,
+        (6, "a string column has another type")
+    );
+    assert!(matches!(
+        Book::read(bytes(&raw)?.as_slice()),
+        Err(Error::Malformed { resource: 6, .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_picture_ends_the_run_of_a_text_block() -> Result<()> {
+    let raw = Raw::blocked().with(|raw| raw.push_resource(1, "ch03.md", b"# Three\n"));
+    let mut reader = open(&raw)?;
+    let Some(third) = reader.find_chapter("ch03.md").map(|chapter| chapter.id) else {
+        panic!("the third chapter is in the table");
+    };
+    assert_eq!(reader.read_chapter(third)?, "# Three\n");
+    Ok(())
+}
+
+#[test]
+fn an_anchor_table_inside_a_run_has_a_record_of_its_own() -> Result<()> {
+    let station = station_offset();
+    let raw = Raw::blocked().with(|raw| {
+        // In front of the second chapter, which becomes row 9.
+        raw.insert_row(8, 3);
+        let columns = vec![Column::Words(vec![0]), Column::text(&["letter"])];
+        raw.contents.insert(2, crate::raw::Content::Table(columns));
+    });
+    let mut reader = open(&raw)?;
+    let ids: Vec<_> = reader.chapters().map(|chapter| chapter.id).collect();
+    assert_eq!(ids.iter().map(|id| id.number()).collect::<Vec<_>>(), [7, 9]);
+    let extra: Vec<_> = reader
+        .read_extra_anchors(ids[1])?
+        .into_iter()
+        .map(|anchor| anchor.name)
+        .collect();
+    assert_eq!(extra, ["letter"]);
+    assert_eq!(reader.read_chapter(ids[1])?, CH02);
+    assert_eq!(reader.anchors(ids[0])[1].offset, station);
+    assert_eq!(
+        reader.read_resolve(ids[0], "ch02.md#letter")?,
+        Destination::Chapter(mbook::Position {
+            chapter: ids[1],
+            offset: 0
+        })
     );
     Ok(())
 }

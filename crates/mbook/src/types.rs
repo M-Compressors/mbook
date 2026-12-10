@@ -158,6 +158,9 @@ pub enum ResourceKind {
     Diagram,
     /// A formula in the notation of `KaTeX`.
     Formula,
+    /// A text block: the text of the chapters, diagrams and formulas after
+    /// it, stored and compressed together.
+    TextBlock,
     /// A kind defined by a later minor version of the format.
     Unknown(u8),
 }
@@ -172,6 +175,7 @@ impl From<u8> for ResourceKind {
             4 => Self::Landmarks,
             5 => Self::Diagram,
             6 => Self::Formula,
+            7 => Self::TextBlock,
             other => Self::Unknown(other),
         }
     }

@@ -2,6 +2,9 @@
 //! rules of RFC 0001.
 
 #[cfg(test)]
+#[cfg(all(feature = "read", feature = "write"))]
+mod blocks;
+#[cfg(test)]
 #[cfg(feature = "write")]
 mod checking;
 #[cfg(test)]

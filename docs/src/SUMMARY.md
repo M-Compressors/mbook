@@ -17,6 +17,7 @@
   - [ADR-0009: A line is named by a link reference definition in its chapter](rfcs/adr/0009-anchor-definitions.md)
   - [ADR-0010: Landmarks are a table of their own, present only when a book has them](rfcs/adr/0010-landmarks.md)
   - [ADR-0011: Diagrams and formulas are resources of their own kinds](rfcs/adr/0011-diagrams-and-formulas.md)
+  - [ADR-0012: Consecutive text resources may share one frame](rfcs/adr/0012-text-blocks.md)
 
 # Libraries
 
