@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error as _;
 
+use mbook_converter::StoredPicture;
 use rust_i18n::t;
 
 use crate::entities::figure::FigureKind;
@@ -690,19 +691,45 @@ pub(super) fn propose_chapter_path(chapters: &[ChapterOutline]) -> String {
     }
 }
 
-/// The path proposed for a picture taken from a file: its name with the
-/// extension `.avif`, and a number when the book has that path already.
-pub(super) fn propose_picture_path(file_name: &str, pictures: &[PictureOutline]) -> String {
+/// The path proposed for a picture taken from a file: its name with
+/// `extension`, `avif` or `svg`, and a number when the book has that path
+/// already.
+pub(super) fn propose_picture_path(
+    file_name: &str,
+    extension: &str,
+    pictures: &[PictureOutline],
+) -> String {
     let stem = file_name
         .rsplit_once('.')
         .map_or(file_name, |(stem, _)| stem)
         .trim();
     let stem = if stem.is_empty() { "picture" } else { stem };
-    let mut path = format!("{stem}.avif");
+    free_picture_path(stem, extension, pictures)
+}
+
+/// The path of a picture once it is encoded. A drawing that was proposed as
+/// `.svg` but had to be drawn as AVIF, because it holds a raster picture,
+/// takes `.avif` instead, with a number when that is used; any other path is
+/// kept as it was entered.
+pub(super) fn stored_picture_path(
+    path: String,
+    picture: &StoredPicture,
+    pictures: &[PictureOutline],
+) -> String {
+    match (picture, path.strip_suffix(".svg")) {
+        (StoredPicture::Avif(_), Some(stem)) => free_picture_path(stem, "avif", pictures),
+        _ => path,
+    }
+}
+
+/// `stem.extension`, or `stem-N.extension` with the first number that no
+/// picture of the book has.
+fn free_picture_path(stem: &str, extension: &str, pictures: &[PictureOutline]) -> String {
+    let mut path = format!("{stem}.{extension}");
     let mut number = 1;
     while pictures.iter().any(|picture| picture.path == path) {
         number += 1;
-        path = format!("{stem}-{number}.avif");
+        path = format!("{stem}-{number}.{extension}");
     }
     path
 }

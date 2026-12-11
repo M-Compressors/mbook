@@ -1,12 +1,14 @@
-//! Reading a picture file and encoding it as AVIF, on the background.
+//! Reading a picture file and turning it into a picture of the book, on the
+//! background: an SVG document becomes a vector picture, anything else AVIF.
 
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
+use mbook_converter::{ConvertLimits, PictureOptions, StoredPicture};
 use rust_i18n::t;
 
-use crate::entities::picture::{EncodeOptions, PictureError, encode_avif};
+use crate::entities::picture::{EncodeOptions, PictureError, encode_avif, is_svg};
 
 /// The largest file that is read: the file is held in memory while it is
 /// decoded.
@@ -58,7 +60,7 @@ impl Job {
     }
 }
 
-/// Why a file could not be turned into an AVIF picture.
+/// Why a file could not be turned into a picture of the book.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(super) enum FileError {
@@ -76,16 +78,32 @@ pub(super) enum FileError {
     /// The picture could not be decoded or encoded.
     #[error("the picture could not be used")]
     Picture(#[source] PictureError),
+    /// The file starts as an SVG document but cannot be read or drawn as
+    /// one.
+    #[error("the SVG document could not be read")]
+    Drawing,
 }
 
-/// Reads a file and returns it as AVIF. It blocks: run it on the background.
+/// Reads a file and returns it as a picture of the book. It blocks: run it
+/// on the background.
+///
+/// An SVG document, told by its first bytes, is made a vector picture by the
+/// rule of the converter ([`StoredPicture::from_svg`]): written back as a
+/// static drawing, or drawn as AVIF when it holds a raster picture or when
+/// `vectors` is `false`, as for the cover. Any other file is encoded as AVIF
+/// with `options`.
 ///
 /// # Errors
 ///
 /// [`FileError::Read`] when the file cannot be read, [`FileError::TooLarge`]
-/// above [`MAX_FILE_BYTES`] and [`FileError::Picture`] when its content is
-/// not a picture that can be used.
-pub(super) fn encode_file(path: &Path, options: EncodeOptions) -> Result<Vec<u8>, FileError> {
+/// above [`MAX_FILE_BYTES`], [`FileError::Drawing`] for an SVG document that
+/// cannot be read and [`FileError::Picture`] when its content is not a
+/// picture that can be used.
+pub(super) fn encode_file(
+    path: &Path,
+    options: EncodeOptions,
+    vectors: bool,
+) -> Result<StoredPicture, FileError> {
     let file = File::open(path).map_err(FileError::Read)?;
     let len = file.metadata().map_err(FileError::Read)?.len();
     if len > MAX_FILE_BYTES {
@@ -98,7 +116,18 @@ pub(super) fn encode_file(path: &Path, options: EncodeOptions) -> Result<Vec<u8>
     file.take(MAX_FILE_BYTES)
         .read_to_end(&mut bytes)
         .map_err(FileError::Read)?;
-    encode_avif(&bytes, options).map_err(FileError::Picture)
+    if !is_svg(&bytes) {
+        return encode_avif(&bytes, options)
+            .map(StoredPicture::Avif)
+            .map_err(FileError::Picture);
+    }
+    let mut drawing = PictureOptions::default();
+    drawing.quality = options.quality;
+    drawing.speed = options.speed;
+    drawing.vectors = vectors;
+    let mut limits = ConvertLimits::default();
+    limits.max_picture_pixels = options.max_pixels;
+    StoredPicture::from_svg(&bytes, drawing, &limits).ok_or(FileError::Drawing)
 }
 
 /// Words for what went wrong with a file, at the control that took it.
@@ -110,7 +139,7 @@ pub(super) fn words(name: &str, error: &FileError) -> String {
         FileError::Picture(PictureError::TooManyPixels { .. }) => {
             t!("editor.file.too_many_pixels")
         }
-        FileError::Picture(_) => t!("editor.file.damaged"),
+        FileError::Picture(_) | FileError::Drawing => t!("editor.file.damaged"),
     };
     t!("editor.file.not_added", name = name, reason = reason).into_owned()
 }

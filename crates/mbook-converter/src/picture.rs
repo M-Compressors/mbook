@@ -12,21 +12,83 @@ use image::{DynamicImage, ImageDecoder, ImageReader};
 use mbook::Size;
 use std::io::Cursor;
 
-/// A picture of a source in the form the book stores it.
+/// A picture in the form a book stores it: an AVIF file for
+/// [`Book::add_picture`](mbook::Book::add_picture), or an SVG document and
+/// the size of its drawing for [`Book::add_svg`](mbook::Book::add_svg).
+///
+/// `StoredPicture::from_svg` makes one from an SVG document by the rule the
+/// converter follows for the SVG pictures of EPUB and HTML, for a tool that
+/// adds a drawing to a book by itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Stored {
+pub enum StoredPicture {
     /// An AVIF file, which gives its own size.
     Avif(Vec<u8>),
-    /// An SVG document and the size of its drawing.
-    Svg(String, Size),
+    /// A static SVG document.
+    Svg {
+        /// The document.
+        svg: String,
+        /// The size of the drawing at its natural scale, in CSS pixels.
+        size: Size,
+    },
 }
 
-impl Stored {
-    /// The extension of the path the picture gets in the book.
-    pub(crate) fn extension(&self) -> &'static str {
+impl StoredPicture {
+    /// An SVG document as a picture of a book.
+    ///
+    /// The document is read and written back by `usvg` as a static drawing,
+    /// a vector picture: scripts, embedded HTML, animation, event attributes
+    /// and references outside the document are left out, styles and `use`
+    /// elements resolved, and text drawn as outlines with the fonts of the
+    /// system. Its root gets a `viewBox` of its size, so that it scales.
+    ///
+    /// A document that holds a raster picture, which a vector picture may
+    /// not, is drawn by `resvg` one pixel to a unit of its size, or smaller
+    /// when that would have more than `limits.max_picture_pixels` pixels, and
+    /// encoded as AVIF with the quality and speed of `options`. So is every
+    /// document when `options.vectors` is `false`, as a cover must be.
+    ///
+    /// `None` when the bytes are not an SVG document that can be read. A
+    /// document that declares no size is 100 by 100 pixels, as `usvg` reads
+    /// it. Available with the `epub` or the `html` feature.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mbook_converter::{ConvertLimits, PictureOptions, StoredPicture};
+    ///
+    /// let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90">
+    ///   <circle cx="80" cy="45" r="40" onclick="steal()"/>
+    /// </svg>"#;
+    /// let picture = StoredPicture::from_svg(svg, PictureOptions::default(), &ConvertLimits::default());
+    /// let Some(StoredPicture::Svg { svg, size }) = picture else {
+    ///     panic!("a drawing without a raster picture stays a vector picture");
+    /// };
+    /// assert_eq!((size.width, size.height), (160, 90));
+    /// assert!(!svg.contains("onclick"));
+    ///
+    /// let mut book = mbook::Book::new("Shapes", "en")?;
+    /// book.add_svg("img/circle.svg", svg, size)?;
+    /// # Ok::<(), mbook::Error>(())
+    /// ```
+    #[cfg(svg_pictures)]
+    #[must_use]
+    pub fn from_svg(svg: &[u8], options: PictureOptions, limits: &ConvertLimits) -> Option<Self> {
+        if options.vectors
+            && let Some((svg, size)) = crate::svg::vector(svg, limits.max_picture_pixels)
+        {
+            return Some(Self::Svg { svg, size });
+        }
+        let picture = crate::svg::draw(svg, limits.max_picture_pixels)?;
+        encode(&picture, options).map(Self::Avif)
+    }
+
+    /// The extension of the path the picture gets in the book: `avif` or
+    /// `svg`.
+    #[must_use]
+    pub fn extension(&self) -> &'static str {
         match self {
             Self::Avif(_) => "avif",
-            Self::Svg(..) => "svg",
+            Self::Svg { .. } => "svg",
         }
     }
 }
@@ -39,13 +101,13 @@ pub(crate) fn convert(
     data: &PictureData,
     options: PictureOptions,
     limits: &ConvertLimits,
-) -> Option<Stored> {
+) -> Option<StoredPicture> {
     if options.vectors
         && let Some((svg, size)) = vector(data, limits)
     {
-        return Some(Stored::Svg(svg, size));
+        return Some(StoredPicture::Svg { svg, size });
     }
-    to_avif(data, options, limits).map(Stored::Avif)
+    to_avif(data, options, limits).map(StoredPicture::Avif)
 }
 
 /// An SVG document of a source as a vector picture; `None` for anything
@@ -191,7 +253,7 @@ fn encode(picture: &DynamicImage, options: PictureOptions) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Stored, to_avif};
+    use super::{StoredPicture, to_avif};
     use crate::draft::PictureData;
     use crate::options::{ConvertLimits, PictureOptions};
     use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
@@ -312,10 +374,14 @@ mod tests {
             PictureOptions::default(),
             &ConvertLimits::default(),
         );
-        let Some(Stored::Svg(text, size)) = stored else {
+        let Some(StoredPicture::Svg { svg: text, size }) = stored else {
             panic!("a drawing: {stored:?}");
         };
-        assert_eq!(Stored::Svg(String::new(), size).extension(), "svg");
+        let empty = StoredPicture::Svg {
+            svg: String::new(),
+            size,
+        };
+        assert_eq!(empty.extension(), "svg");
         assert_eq!(
             size,
             Size {
@@ -340,7 +406,7 @@ mod tests {
         let limits = ConvertLimits::default();
         let plain = svg("viewBox=\"0 0 14 21\"", "");
         let drawn = super::convert(&plain, off, &limits);
-        assert!(matches!(&drawn, Some(Stored::Avif(_))), "{drawn:?}");
+        assert!(matches!(&drawn, Some(StoredPicture::Avif(_))), "{drawn:?}");
         let png = base64::Engine::encode(
             &base64::engine::general_purpose::STANDARD,
             file(4, 4, ImageFormat::Png),
@@ -349,11 +415,12 @@ mod tests {
             "<image width=\"10\" height=\"10\" xlink:href=\"data:image/png;base64,{png}\"/>"
         );
         let mixed = svg("viewBox=\"0 0 14 21\"", &inside);
-        let Some(Stored::Avif(avif)) = super::convert(&mixed, PictureOptions::default(), &limits)
+        let Some(StoredPicture::Avif(avif)) =
+            super::convert(&mixed, PictureOptions::default(), &limits)
         else {
             panic!("a drawing with a raster picture is drawn");
         };
-        assert_eq!(Stored::Avif(Vec::new()).extension(), "avif");
+        assert_eq!(StoredPicture::Avif(Vec::new()).extension(), "avif");
         assert_eq!(
             stored_size(avif),
             Size {
@@ -370,7 +437,7 @@ mod tests {
         let png = PictureData::Encoded(file(6, 4, ImageFormat::Png));
         assert!(matches!(
             super::convert(&png, options, &limits),
-            Some(Stored::Avif(_))
+            Some(StoredPicture::Avif(_))
         ));
         let empty = PictureData::Encoded(Vec::new());
         assert_eq!(super::convert(&empty, options, &limits), None);

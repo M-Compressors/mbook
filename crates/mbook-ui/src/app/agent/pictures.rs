@@ -1,5 +1,6 @@
 //! Pictures as an agent gives and asks for them: a file, base64 or SVG in,
-//! PNG out.
+//! PNG out. An SVG document goes in as a vector picture, by the rule of the
+//! converter; anything else as AVIF.
 
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -7,18 +8,15 @@ use std::path::PathBuf;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::{ImageFormat, RgbaImage};
-use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg;
+use mbook_converter::{ConvertLimits, PictureOptions, StoredPicture};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::entities::picture::{EncodeOptions, PictureError, decode_picture, encode_avif, fonts};
+use crate::entities::picture::{EncodeOptions, PictureError, decode_picture, encode_avif, is_svg};
 use crate::features::edit_book::agent::error::AgentError;
 
 /// The largest file that is read.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
-/// The largest side of an SVG drawing, in pixels.
-const MAX_SVG_SIDE: f32 = 8192.0;
 /// The largest side `view_picture` gives.
 pub(crate) const MAX_VIEW: u32 = 2048;
 
@@ -39,7 +37,7 @@ pub(crate) enum Source {
         #[serde(default)]
         media_type: Option<String>,
     },
-    /// An SVG document, drawn at its own size.
+    /// An SVG document, kept as a vector picture.
     Svg {
         /// The document.
         svg: String,
@@ -66,8 +64,19 @@ pub(crate) struct Encoding {
     pub(crate) max_height: Option<u32>,
 }
 
-/// The picture as AVIF. Runs on the pool: it reads, decodes and encodes.
-pub(crate) fn encode(source: &Source, encoding: Encoding) -> Result<Vec<u8>, AgentError> {
+/// The picture in the form the book stores it. Runs on the pool: it reads,
+/// decodes and encodes.
+///
+/// An SVG document, given as such or as the bytes of a file or of base64,
+/// is a vector picture written back by `usvg` as a static drawing; it is
+/// drawn as AVIF at its own size when it holds a raster picture, or when it
+/// is the `cover`. The quality of `encoding` applies to that AVIF, and its
+/// largest size only to pictures of other formats.
+pub(crate) fn encode(
+    source: &Source,
+    encoding: Encoding,
+    cover: bool,
+) -> Result<StoredPicture, AgentError> {
     let bytes = match source {
         Source::File { file } => {
             if !file.is_absolute() {
@@ -90,46 +99,30 @@ pub(crate) fn encode(source: &Source, encoding: Encoding) -> Result<Vec<u8>, Age
         Source::Base64 { base64, .. } => STANDARD.decode(base64.trim()).map_err(|error| {
             AgentError::InvalidPicture(format!("the base64 is not valid: {error}"))
         })?,
-        Source::Svg { svg } => svg_png(svg)?,
+        Source::Svg { svg } => svg.clone().into_bytes(),
     };
     let mut options = EncodeOptions::default();
     if let Some(quality) = encoding.quality {
         options.quality = quality;
     }
+    if is_svg(&bytes) {
+        let mut drawing = PictureOptions::default();
+        drawing.quality = options.quality;
+        drawing.vectors = !cover;
+        let mut limits = ConvertLimits::default();
+        limits.max_picture_pixels = options.max_pixels;
+        return StoredPicture::from_svg(&bytes, drawing, &limits)
+            .ok_or_else(|| AgentError::InvalidPicture("the SVG cannot be read".into()));
+    }
     options.resolution = (encoding.max_width, encoding.max_height);
-    encode_avif(&bytes, options).map_err(|error| picture_error(&error))
+    encode_avif(&bytes, options)
+        .map(StoredPicture::Avif)
+        .map_err(|error| picture_error(&error))
 }
 
 /// An error of a picture as the agent is told it.
 fn picture_error(error: &PictureError) -> AgentError {
     AgentError::InvalidPicture(crate::features::edit_book::agent::error::chain(error))
-}
-
-/// An SVG document drawn at its own size as PNG, smaller when a side is
-/// larger than 8192 pixels.
-fn svg_png(svg: &str) -> Result<Vec<u8>, AgentError> {
-    let options = usvg::Options {
-        fontdb: fonts(),
-        ..usvg::Options::default()
-    };
-    let tree = usvg::Tree::from_str(svg, &options)
-        .map_err(|error| AgentError::InvalidPicture(format!("the SVG cannot be read: {error}")))?;
-    let size = tree.size();
-    let scale = (MAX_SVG_SIDE / size.width().max(size.height())).min(1.0);
-    let pixels = usvg::Size::from_wh(size.width() * scale, size.height() * scale)
-        .map(|size| size.to_int_size())
-        .and_then(|size| Pixmap::new(size.width(), size.height()));
-    let Some(mut pixmap) = pixels else {
-        return Err(AgentError::InvalidPicture("the SVG has no size".into()));
-    };
-    resvg::render(
-        &tree,
-        Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
-    pixmap
-        .encode_png()
-        .map_err(|error| AgentError::InvalidPicture(error.to_string()))
 }
 
 /// A picture of a book, an AVIF file or an SVG document, as PNG, no larger
@@ -176,24 +169,66 @@ mod tests {
         (image.width(), image.height())
     }
 
+    /// The AVIF file a source is encoded as; it fails for a vector picture.
+    fn avif(source: &Source, encoding: Encoding) -> Vec<u8> {
+        match encode(source, encoding, false).unwrap() {
+            StoredPicture::Avif(avif) => avif,
+            other @ StoredPicture::Svg { .. } => panic!("not AVIF: {other:?}"),
+        }
+    }
+
+    /// A PNG file of 40 by 20 red pixels.
+    fn red_png() -> Vec<u8> {
+        let image = RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255]));
+        let mut out = Cursor::new(Vec::new());
+        image.write_to(&mut out, ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
     #[test]
-    fn an_svg_is_drawn_at_its_size_and_encoded() {
-        let avif = encode(&Source::Svg { svg: SVG.into() }, Encoding::default()).unwrap();
+    fn an_svg_is_kept_as_a_vector_picture_of_its_size() {
+        let source = Source::Svg { svg: SVG.into() };
+        let Ok(StoredPicture::Svg { svg, size: drawn }) =
+            encode(&source, Encoding::default(), false)
+        else {
+            panic!("an SVG document stays a vector picture");
+        };
+        assert_eq!((drawn.width, drawn.height), (40, 20));
+        assert_eq!(size(&png(svg.as_bytes(), 1024).unwrap()), (40, 20));
+    }
+
+    #[test]
+    fn an_svg_file_is_kept_as_a_vector_picture_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("map.svg");
+        std::fs::write(&file, SVG).unwrap();
+        let picture = encode(&Source::File { file }, Encoding::default(), false).unwrap();
+        assert!(matches!(picture, StoredPicture::Svg { .. }), "{picture:?}");
+    }
+
+    #[test]
+    fn an_svg_for_the_cover_is_drawn_as_avif_at_its_size() {
+        let source = Source::Svg { svg: SVG.into() };
+        let Ok(StoredPicture::Avif(avif)) = encode(&source, Encoding::default(), true) else {
+            panic!("a cover is AVIF");
+        };
         assert_eq!(size(&png(&avif, 1024).unwrap()), (40, 20));
     }
 
     #[test]
     fn a_picture_in_base64_is_encoded_within_the_size_asked() {
         let source = Source::Base64 {
-            base64: STANDARD.encode(svg_png(SVG).unwrap()),
+            base64: STANDARD.encode(red_png()),
             media_type: Some("image/png".into()),
         };
         let encoding = Encoding {
             max_width: Some(20),
             ..Encoding::default()
         };
-        let avif = encode(&source, encoding).unwrap();
-        assert_eq!(size(&png(&avif, 1024).unwrap()), (20, 10));
+        assert_eq!(
+            size(&png(&avif(&source, encoding), 1024).unwrap()),
+            (20, 10)
+        );
     }
 
     #[test]
@@ -203,19 +238,19 @@ mod tests {
         std::fs::write(&file, PICTURE).unwrap();
         let source = Source::File { file: file.clone() };
         assert_eq!(source.name().as_deref(), Some("a.avif"));
-        assert_eq!(encode(&source, Encoding::default()).unwrap(), PICTURE);
+        assert_eq!(avif(&source, Encoding::default()), PICTURE);
         let relative = Source::File {
             file: PathBuf::from("a.avif"),
         };
         assert_eq!(
-            encode(&relative, Encoding::default()).map_err(|e| e.code()),
+            encode(&relative, Encoding::default(), false).map_err(|e| e.code()),
             Err("invalid_arguments")
         );
         let missing = Source::File {
             file: folder.path().join("missing.png"),
         };
         assert_eq!(
-            encode(&missing, Encoding::default()).map_err(|e| e.code()),
+            encode(&missing, Encoding::default(), false).map_err(|e| e.code()),
             Err("io")
         );
     }
@@ -227,7 +262,7 @@ mod tests {
             media_type: None,
         };
         assert_eq!(
-            encode(&broken, Encoding::default()).map_err(|e| e.code()),
+            encode(&broken, Encoding::default(), false).map_err(|e| e.code()),
             Err("invalid_picture")
         );
         let text = Source::Base64 {
@@ -235,14 +270,14 @@ mod tests {
             media_type: None,
         };
         assert_eq!(
-            encode(&text, Encoding::default()).map_err(|e| e.code()),
+            encode(&text, Encoding::default(), false).map_err(|e| e.code()),
             Err("invalid_picture")
         );
         let svg = Source::Svg {
             svg: "<nope".into(),
         };
         assert_eq!(
-            encode(&svg, Encoding::default()).map_err(|e| e.code()),
+            encode(&svg, Encoding::default(), false).map_err(|e| e.code()),
             Err("invalid_picture")
         );
     }
@@ -255,8 +290,14 @@ mod tests {
 
     #[test]
     fn a_large_picture_is_given_no_larger_than_asked() {
-        let avif = encode(&Source::Svg { svg: SVG.into() }, Encoding::default()).unwrap();
-        assert_eq!(size(&png(&avif, 10).unwrap()), (10, 5));
+        let source = Source::Base64 {
+            base64: STANDARD.encode(red_png()),
+            media_type: None,
+        };
+        assert_eq!(
+            size(&png(&avif(&source, Encoding::default()), 10).unwrap()),
+            (10, 5)
+        );
         assert_eq!(
             png(b"nope", 10).map_err(|e| e.code()),
             Err("invalid_picture")
@@ -289,7 +330,7 @@ mod tests {
             .unwrap();
         let source = Source::File { file };
         assert_eq!(
-            encode(&source, Encoding::default()).map_err(|e| e.code()),
+            encode(&source, Encoding::default(), false).map_err(|e| e.code()),
             Err("limit")
         );
     }
@@ -300,8 +341,14 @@ mod tests {
             quality: Some(10),
             ..Encoding::default()
         };
-        let avif = encode(&Source::Svg { svg: SVG.into() }, low).unwrap();
-        assert_eq!(avif.get(4..8), Some(&b"ftyp"[..]));
+        let source = Source::Base64 {
+            base64: STANDARD.encode(red_png()),
+            media_type: None,
+        };
+        let high = avif(&source, Encoding::default());
+        let low = avif(&source, low);
+        assert_eq!(low.get(4..8), Some(&b"ftyp"[..]));
+        assert_ne!(low, high);
     }
 
     #[test]
@@ -310,7 +357,7 @@ mod tests {
             svg: "<svg xmlns='http://www.w3.org/2000/svg' width='0' height='0'/>".into(),
         };
         assert_eq!(
-            encode(&svg, Encoding::default()).map_err(|e| e.code()),
+            encode(&svg, Encoding::default(), false).map_err(|e| e.code()),
             Err("invalid_picture")
         );
     }

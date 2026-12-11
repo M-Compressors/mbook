@@ -26,7 +26,7 @@ pub(crate) fn fonts() -> Arc<fontdb::Database> {
 /// Whether the bytes are an SVG document: after a byte order mark and white
 /// space, they start with `<`. An AVIF file starts with the length of its
 /// first box, never with `<`.
-fn is_svg(bytes: &[u8]) -> bool {
+pub(crate) fn is_svg(bytes: &[u8]) -> bool {
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     text.trim_ascii_start().first() == Some(&b'<')
 }

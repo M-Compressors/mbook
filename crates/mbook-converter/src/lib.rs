@@ -101,4 +101,6 @@ pub use error::{Error, Result};
 pub use format::Format;
 pub use mbook;
 pub use options::{ConvertLimits, ConvertOptions, PictureOptions};
+#[cfg(pictures)]
+pub use picture::StoredPicture;
 pub use report::{Converted, Report, Warning, WarningKind};

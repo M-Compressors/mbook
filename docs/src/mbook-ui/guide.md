@@ -218,7 +218,8 @@ book under *Book*, then the chapters in reading order under *Chapters*.
   chapter.
 - **Add from your computer…** takes a file instead. The file is encoded,
   added to the pictures of the book and put where the caret is, in one go.
-  Dropping picture files on the chapter does the same.
+  Dropping picture files on the chapter does the same. An SVG file stays a
+  vector picture, so it is sharp at any size.
 - The description is what is read to someone who cannot see the picture. It
   may be left empty.
 - **Pictures in this chapter** previews the pictures the chapter refers to.
@@ -278,10 +279,16 @@ the contents, and says where it comes from.
   language, series, publisher, date, annotation.
 - **Pictures** shows a gallery with a preview, dimensions, size and a remove
   control for each picture, AVIF or SVG. Pictures and the **Cover** accept
-  AVIF, JPEG, PNG, GIF, WebP and BMP, and encode them as AVIF; a vector
-  picture comes into a book with an imported EPUB or HTML document. Adding one offers the name of its file in the
-  book, a quality and maximum output dimensions. It starts at quality 80 and
-  the original dimensions.
+  AVIF, JPEG, PNG, GIF, WebP, BMP and SVG. Adding one offers the name of
+  its file in the book, a quality and maximum output dimensions; it starts
+  at quality 80 and the original dimensions, and the picture is encoded as
+  AVIF.
+- An SVG file is added as a vector picture named `.svg`, and the dialog asks
+  only for its name. It is cleaned as the drawings of an imported EPUB are:
+  scripts, animation and references outside it are left out and its text is
+  drawn as outlines. A drawing that holds a raster picture is drawn as AVIF
+  at its own size and named `.avif` instead, and so is a drawing chosen for
+  the **Cover**, which is always AVIF.
 - **Landmarks** marks the places a reading application can take a reader
   to ([RFC 0001](../rfcs/0001-mbook-format.md#landmarks-1)). The section
   opens with what that gives a reader, then shows two parts:

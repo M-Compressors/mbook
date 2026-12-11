@@ -40,6 +40,15 @@
 - The application draws vector pictures in the reader, the editor and for
   agents at the size they are shown. It reads no file and draws no raster
   picture that a drawing names in an `image` element.
+- `mbook_converter::StoredPicture`, with `from_svg`, makes a picture of a
+  book from an SVG document by the rule of the converter: a static vector
+  picture, or AVIF when the document holds a raster picture or vectors are
+  off.
+- The editor adds SVG files, chosen or dropped on a chapter, as vector
+  pictures named `.svg`; their dialog asks only for the name. A drawing that
+  holds a raster picture is drawn as AVIF and named `.avif`, and so is one
+  chosen for the cover. `add_picture` of the MCP server keeps an SVG
+  document as a vector picture as well, instead of drawing it.
 
 ### Changed
 

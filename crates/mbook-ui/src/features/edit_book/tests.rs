@@ -7,6 +7,7 @@ use super::outline::{Fault, Outline, ProblemOutline, SeriesOutline};
 use futures::FutureExt;
 use futures::executor::block_on;
 use futures::future::join;
+use mbook_converter::StoredPicture;
 use std::error::Error as _;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -1011,7 +1012,7 @@ fn a_picture_is_added_and_saved() -> Result {
             &h,
             Command::AddPicture {
                 path: "img/b.avif".into(),
-                avif: PICTURE.to_vec(),
+                picture: StoredPicture::Avif(PICTURE.to_vec()),
             },
         )
         .await?;
@@ -1024,13 +1025,41 @@ fn a_picture_is_added_and_saved() -> Result {
 }
 
 #[test]
+fn a_vector_picture_is_added_and_saved() -> Result {
+    let (_folder, path) = sample()?;
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 3\"/>";
+    let outline = run(&path, |h| async move {
+        send(
+            &h,
+            Command::AddPicture {
+                path: "img/plan.svg".into(),
+                picture: StoredPicture::Svg {
+                    svg: svg.to_owned(),
+                    size: mbook::Size {
+                        width: 4,
+                        height: 3,
+                    },
+                },
+            },
+        )
+        .await?;
+        send(&h, Command::Save).await
+    })?;
+    assert_eq!(outline.pictures[1].path, "img/plan.svg");
+    let book = reopened(&path)?;
+    let picture = book.picture("img/plan.svg").map(mbook::Picture::format);
+    assert_eq!(picture, Some(mbook::PictureFormat::Svg));
+    Ok(())
+}
+
+#[test]
 fn bytes_that_are_not_avif_are_refused_and_no_picture_is_added() -> Result {
     let (_folder, path) = sample()?;
     let (error, outline) = run(&path, |h| async move {
         let error = h
             .send(Command::AddPicture {
                 path: "img/b.avif".into(),
-                avif: b"not avif".to_vec(),
+                picture: StoredPicture::Avif(b"not avif".to_vec()),
             })
             .await
             .err();
@@ -1052,7 +1081,7 @@ fn a_picture_with_a_used_path_is_refused() -> Result {
     let error = run(&path, |h| async move {
         h.send(Command::AddPicture {
             path: "img/a.avif".into(),
-            avif: PICTURE.to_vec(),
+            picture: StoredPicture::Avif(PICTURE.to_vec()),
         })
         .await
         .err()

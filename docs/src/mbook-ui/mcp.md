@@ -350,14 +350,18 @@ The rules are those of `inline::extract` of `mbook-converter`
 
 - `source` of a picture is one of `{file: "/absolute/path.png"}`,
   `{base64, media_type?}` or `{svg: "<svg …>"}`. A file and base64 are read
-  in the formats the editor reads, a file of at most 256 MiB; SVG is drawn by
-  `resvg` at its own size, at most 8192 pixels on a side, with the fonts of
-  the system. Every picture is encoded as AVIF at speed 6 and `quality`, 80
-  when left out, fitted into `max_width` and `max_height` without being made
+  in the formats the editor reads, a file of at most 256 MiB.
+- An SVG document, given as `svg` or as the bytes of a file or of base64,
+  becomes a vector picture as in the editor: cleaned by
+  `StoredPicture::from_svg` of `mbook-converter`, and drawn as AVIF at its
+  own size, with `quality`, when it holds a raster picture or is the cover.
+  `max_width` and `max_height` do not apply to it.
+- Every other picture is encoded as AVIF at speed 6 and `quality`, 80 when
+  left out, fitted into `max_width` and `max_height` without being made
   larger. An AVIF file given with no size limit is stored as it is.
 - Without `path`, a picture gets `img/` and the name of its file in lower
-  case, or the first free `img/NNNN.avif`. With `cover`, it becomes the
-  cover.
+  case, or the first free `img/NNNN`, with `.svg` for a vector picture and
+  `.avif` otherwise. With `cover`, it becomes the cover.
 - `kind` is `diagram` or `formula`. `put_figure` adds a figure, or replaces
   the source of the one at `path`, which keeps every reference to it
   working. `render` is `{ok: true, width, height}`, the size at body text of

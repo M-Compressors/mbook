@@ -518,8 +518,8 @@ editor:
       en: "it is larger than 256 MiB"
       ru: "он больше 256 МиБ"
     unsupported:
-      en: "it is not an AVIF, JPEG, PNG, GIF, WebP or BMP picture"
-      ru: "это не изображение AVIF, JPEG, PNG, GIF, WebP или BMP"
+      en: "it is not an AVIF, JPEG, PNG, GIF, WebP, BMP or SVG picture"
+      ru: "это не изображение AVIF, JPEG, PNG, GIF, WebP, BMP или SVG"
     too_many_pixels:
       en: "it has more than 100 million pixels"
       ru: "в нём больше 100 миллионов пикселей"

@@ -150,6 +150,24 @@ std::fs::write("speed.svg", formula.svg())?;
 std::fs::write("speed.png", formula.png(2.0, Some(0x00ff_ffff))?)?;
 ```
 
+### Add an SVG drawing to a book
+
+```rust
+use mbook::Book;
+use mbook_converter::{ConvertLimits, PictureOptions, StoredPicture};
+
+let mut book = Book::new("The Example", "en")?;
+let drawing = std::fs::read("map.svg")?;
+let picture = StoredPicture::from_svg(&drawing, PictureOptions::default(), &ConvertLimits::default());
+match picture {
+    // A static drawing, cleaned as the SVG pictures of EPUB and HTML are.
+    Some(StoredPicture::Svg { svg, size }) => drop(book.add_svg("img/map.svg", svg, size)?),
+    // It holds a raster picture, so it was drawn.
+    Some(StoredPicture::Avif(avif)) => drop(book.add_picture("img/map.avif", avif)?),
+    None => eprintln!("map.svg is not an SVG document"),
+}
+```
+
 ### Move diagrams and formulas written in Markdown into resources
 
 ```rust

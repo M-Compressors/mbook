@@ -40,8 +40,17 @@ pub(super) struct PictureSettings {
     pub(super) description: String,
 }
 
-/// Asks how a chosen file joins the book. With `describe` the dialog also
-/// asks for the description of the picture, because it goes into a chapter.
+/// What the dialog asks besides the name of the picture in the book.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Questions {
+    /// The description, because the picture goes into a chapter.
+    pub(super) describe: bool,
+    /// The quality and the largest size of the AVIF file. A drawing that is
+    /// kept as a vector picture has neither.
+    pub(super) encoding: bool,
+}
+
+/// Asks how a chosen file joins the book.
 #[expect(
     clippy::too_many_arguments,
     reason = "the dialog takes its words and both of its outcomes"
@@ -50,7 +59,7 @@ pub(super) fn ask_picture(
     title: impl Into<SharedString>,
     name: String,
     proposal: String,
-    describe: bool,
+    questions: Questions,
     window: &mut Window,
     cx: &mut Context<'_, EditorPage>,
     accept: impl Fn(&mut EditorPage, PictureSettings, &mut Window, &mut Context<'_, EditorPage>)
@@ -73,6 +82,7 @@ pub(super) fn ask_picture(
     let error = cx.new(|_| None::<SharedString>);
     let (accept, cancel) = (Rc::new(accept), Rc::new(cancel));
     let first = Cell::new(true);
+    let Questions { describe, encoding } = questions;
     window.open_alert_dialog(cx, move |alert, window, cx| {
         if first.replace(false) {
             let field = if describe { &description } else { &path };
@@ -85,19 +95,19 @@ pub(super) fn ask_picture(
             .child(div().child(name.clone()))
             .children(describe.then(|| labeled(description_label(), &description)))
             .child(labeled(name_label(), &path))
-            .child(labeled(t!("prompt.picture.quality"), &quality))
-            .child(
+            .children(encoding.then(|| labeled(t!("prompt.picture.quality"), &quality)))
+            .children(encoding.then(|| {
                 h_flex()
                     .gap_2()
                     .child(labeled(t!("prompt.picture.max_width"), &width).flex_1())
-                    .child(labeled(t!("prompt.picture.max_height"), &height).flex_1()),
-            )
-            .child(
+                    .child(labeled(t!("prompt.picture.max_height"), &height).flex_1())
+            }))
+            .children(encoding.then(|| {
                 div()
                     .text_sm()
                     .text_color(muted)
-                    .child(SharedString::from(t!("prompt.picture.size_hint"))),
-            )
+                    .child(SharedString::from(t!("prompt.picture.size_hint")))
+            }))
             .children(
                 error
                     .read(cx)
@@ -121,12 +131,17 @@ pub(super) fn ask_picture(
             .ok_text(t!("prompt.add"))
             .cancel_text(t!("prompt.cancel"))
             .on_ok(move |_, window, cx| {
-                match settings(
-                    &path.read(cx).value(),
-                    &quality.read(cx).value(),
-                    &width.read(cx).value(),
-                    &height.read(cx).value(),
-                ) {
+                let answers = if encoding {
+                    settings(
+                        &path.read(cx).value(),
+                        &quality.read(cx).value(),
+                        &width.read(cx).value(),
+                        &height.read(cx).value(),
+                    )
+                } else {
+                    drawing_settings(&path.read(cx).value())
+                };
+                match answers {
                     Ok(mut settings) => {
                         settings.description = description.read(cx).value().to_string();
                         page_ok
@@ -188,6 +203,16 @@ fn settings(
     })
 }
 
+/// The settings of a drawing, which only has a name: a drawing that has to
+/// be drawn as AVIF after all takes the default quality at its own size.
+fn drawing_settings(path: &str) -> Result<PictureSettings, Cow<'static, str>> {
+    Ok(PictureSettings {
+        path: clean_path(path)?,
+        options: EncodeOptions::default(),
+        description: String::new(),
+    })
+}
+
 fn dimension(value: &str) -> Result<Option<u32>, Cow<'static, str>> {
     let value = value.trim();
     if value.is_empty() {
@@ -201,13 +226,22 @@ fn dimension(value: &str) -> Result<Option<u32>, Cow<'static, str>> {
 
 #[cfg(test)]
 mod tests {
-    use super::settings;
+    use super::{drawing_settings, settings};
+    use crate::entities::picture::EncodeOptions;
 
     #[test]
     fn empty_dimensions_keep_the_original_size() {
         let settings = settings("img/pond.avif", "80", "", " ").unwrap();
         assert_eq!(settings.options.resolution, (None, None));
         assert_eq!(settings.options.quality, 80);
+    }
+
+    #[test]
+    fn a_drawing_takes_only_its_name_and_the_default_encoding() {
+        let settings = drawing_settings(" img/map.svg ").unwrap();
+        assert_eq!(settings.path, "img/map.svg");
+        assert_eq!(settings.options, EncodeOptions::default());
+        assert!(drawing_settings(" ").is_err());
     }
 
     #[test]

@@ -336,29 +336,66 @@ fn a_proposed_chapter_path_skips_one_that_is_used() {
 }
 
 #[test]
-fn a_picture_is_proposed_its_file_name_with_the_avif_extension() {
-    assert_eq!(propose_picture_path("pond.png", &[]), "pond.avif");
-    assert_eq!(propose_picture_path("my.photo.JPG", &[]), "my.photo.avif");
-    assert_eq!(propose_picture_path("pond", &[]), "pond.avif");
+fn a_picture_is_proposed_its_file_name_with_the_given_extension() {
+    assert_eq!(propose_picture_path("pond.png", "avif", &[]), "pond.avif");
+    assert_eq!(
+        propose_picture_path("my.photo.JPG", "avif", &[]),
+        "my.photo.avif"
+    );
+    assert_eq!(propose_picture_path("pond", "avif", &[]), "pond.avif");
+    assert_eq!(propose_picture_path("map.svg", "svg", &[]), "map.svg");
 }
 
 #[test]
 fn a_picture_without_a_usable_name_is_proposed_picture() {
-    assert_eq!(propose_picture_path(".png", &[]), "picture.avif");
-    assert_eq!(propose_picture_path("", &[]), "picture.avif");
+    assert_eq!(propose_picture_path(".png", "avif", &[]), "picture.avif");
+    assert_eq!(propose_picture_path("", "avif", &[]), "picture.avif");
 }
 
-#[test]
-fn a_picture_path_that_is_used_gets_a_number() {
-    let used = |path: &str| PictureOutline {
+fn used(path: &str) -> PictureOutline {
+    PictureOutline {
         path: path.to_owned(),
         width: 1,
         height: 1,
         len: 1,
-    };
+    }
+}
+
+#[test]
+fn a_picture_path_that_is_used_gets_a_number() {
     assert_eq!(
-        propose_picture_path("pond.png", &[used("pond.avif"), used("pond-2.avif")]),
+        propose_picture_path(
+            "pond.png",
+            "avif",
+            &[used("pond.avif"), used("pond-2.avif")]
+        ),
         "pond-3.avif"
+    );
+}
+
+#[test]
+fn a_drawing_drawn_as_avif_takes_a_free_avif_path() {
+    let avif = StoredPicture::Avif(Vec::new());
+    assert_eq!(
+        stored_picture_path("img/map.svg".into(), &avif, &[used("img/map.avif")]),
+        "img/map-2.avif"
+    );
+}
+
+#[test]
+fn a_path_is_kept_unless_a_drawing_was_drawn_as_avif() {
+    let svg = StoredPicture::Svg {
+        svg: String::new(),
+        size: mbook::Size {
+            width: 1,
+            height: 1,
+        },
+    };
+    let avif = StoredPicture::Avif(Vec::new());
+    assert_eq!(stored_picture_path("map.svg".into(), &svg, &[]), "map.svg");
+    assert_eq!(
+        stored_picture_path("pond.avif".into(), &avif, &[]),
+        "pond.avif"
     );
 }
 

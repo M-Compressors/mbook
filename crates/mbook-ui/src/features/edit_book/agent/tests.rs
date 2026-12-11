@@ -1,5 +1,6 @@
 //! The calls of an agent, end to end through a session on a book on disk.
 
+use mbook_converter::StoredPicture;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
@@ -470,7 +471,7 @@ fn a_picture_is_named_after_its_file_and_can_be_the_cover() -> Result {
         let picture = |name: Option<&str>, cover| Op::AddPicture {
             path: None,
             name: name.map(str::to_owned),
-            avif: PICTURE.to_vec(),
+            picture: StoredPicture::Avif(PICTURE.to_vec()),
             cover,
         };
         let named = call(&handle, picture(Some("/x/My Pond.JPG"), false)).await?;
@@ -499,6 +500,36 @@ fn a_picture_is_named_after_its_file_and_can_be_the_cover() -> Result {
     assert_eq!(book["meta"]["cover"], "img/0002.avif");
     assert_eq!(book["pictures"][1]["used_by"], json!([]));
     assert_eq!(missing.map_err(|e| e.code()), Err("no_such_path"));
+    Ok(())
+}
+
+#[test]
+fn a_vector_picture_is_named_with_the_svg_extension() -> Result {
+    let (_folder, path) = sample()?;
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 3\"/>";
+    let (named, numbered) = run(&path, |handle| async move {
+        let picture = |name: Option<&str>| Op::AddPicture {
+            path: None,
+            name: name.map(str::to_owned),
+            picture: StoredPicture::Svg {
+                svg: svg.to_owned(),
+                size: mbook::Size {
+                    width: 4,
+                    height: 3,
+                },
+            },
+            cover: false,
+        };
+        let named = call(&handle, picture(Some("/x/Route Map.svg"))).await?;
+        let numbered = call(&handle, picture(None)).await?;
+        Ok::<_, AgentError>((named, numbered))
+    })?;
+    assert_eq!(named["path"], "img/route-map.svg");
+    assert_eq!(numbered["path"], "img/0001.svg");
+    assert_eq!(
+        (&named["width"], &named["height"], &named["bytes"]),
+        (&json!(4), &json!(3), &json!(svg.len()))
+    );
     Ok(())
 }
 

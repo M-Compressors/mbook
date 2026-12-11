@@ -179,11 +179,12 @@ async fn answer(
                 confirm(client, Action::ReadPicture, question.into_owned(), cx).await?;
             }
             let name = source.name();
-            let avif = compute::spawn(move || pictures::encode(&source, encoding)).await?;
+            let picture =
+                compute::spawn(move || pictures::encode(&source, encoding, cover)).await?;
             let op = Op::AddPicture {
                 path,
                 name,
-                avif,
+                picture,
                 cover,
             };
             run(key, op, cx).await

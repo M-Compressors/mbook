@@ -10,7 +10,7 @@
 
 use crate::draft::{PictureData, SourcePicture};
 use crate::options::ConvertOptions;
-use crate::picture::{self, Stored};
+use crate::picture::{self, StoredPicture};
 use mbook::Book;
 use std::collections::HashMap;
 #[cfg(parallel_pictures)]
@@ -68,7 +68,7 @@ pub(crate) struct Pictures<'a> {
     /// The pictures converted ahead of their first use; `None` for a
     /// picture that cannot be stored.
     #[cfg(parallel_pictures)]
-    ready: HashMap<Key<'a>, Option<Stored>>,
+    ready: HashMap<Key<'a>, Option<StoredPicture>>,
 }
 
 impl<'a> Pictures<'a> {
@@ -184,17 +184,18 @@ impl<'a> Pictures<'a> {
         name: &'a str,
         data: &'a PictureData,
         as_cover: bool,
-    ) -> Option<Stored> {
+    ) -> Option<StoredPicture> {
         #[cfg(parallel_pictures)]
         if let Some(prepared) = self.ready.remove(&Key::of(name, data)) {
-            let drawing = matches!(prepared, Some(Stored::Svg(..)));
+            let drawing = matches!(prepared, Some(StoredPicture::Svg { .. }));
             if !(drawing && as_cover) {
                 return prepared;
             }
         }
         let options = self.options;
         if as_cover {
-            return picture::to_avif(data, options.pictures, &options.limits).map(Stored::Avif);
+            return picture::to_avif(data, options.pictures, &options.limits)
+                .map(StoredPicture::Avif);
         }
         picture::convert(data, options.pictures, &options.limits)
     }
@@ -215,9 +216,9 @@ impl<'a> Pictures<'a> {
             format!("img/{:04}.{}", self.count + 1, stored.extension())
         };
         let added = match stored {
-            Stored::Avif(avif) if as_cover => book.set_cover(path.as_str(), avif),
-            Stored::Avif(avif) => book.add_picture(path.as_str(), avif),
-            Stored::Svg(svg, size) => book.add_svg(path.as_str(), svg, size),
+            StoredPicture::Avif(avif) if as_cover => book.set_cover(path.as_str(), avif),
+            StoredPicture::Avif(avif) => book.add_picture(path.as_str(), avif),
+            StoredPicture::Svg { svg, size } => book.add_svg(path.as_str(), svg, size),
         };
         added.ok()?;
         self.count += usize::from(!as_cover);

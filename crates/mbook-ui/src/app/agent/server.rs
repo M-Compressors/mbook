@@ -62,22 +62,26 @@ pub(crate) struct AddPicture {
     /// The key of the book.
     pub(crate) book: String,
     /// `{"file": "/abs/path.png"}`, `{"base64": "…", "media_type": "image/png"}`
-    /// or `{"svg": "<svg …>"}`.
+    /// or `{"svg": "<svg …>"}`. An SVG document, in any of the three, is kept
+    /// as a vector picture.
     pub(crate) source: Source,
-    /// Where it goes, ending in `.avif`; from the name of the file or the next
-    /// free number when left out.
+    /// Where it goes, ending in `.svg` for a vector picture and in `.avif`
+    /// otherwise; from the name of the file or the next free number when left
+    /// out.
     #[serde(default)]
     pub(crate) path: Option<String>,
-    /// 1 to 100; 80 when left out.
+    /// 1 to 100; 80 when left out. Not for a vector picture.
     #[serde(default)]
     pub(crate) quality: Option<u8>,
-    /// Make a wider picture this wide, keeping its proportions.
+    /// Make a wider picture this wide, keeping its proportions. Not for an
+    /// SVG document.
     #[serde(default)]
     pub(crate) max_width: Option<u32>,
-    /// Make a taller picture this tall, keeping its proportions.
+    /// Make a taller picture this tall, keeping its proportions. Not for an
+    /// SVG document.
     #[serde(default)]
     pub(crate) max_height: Option<u32>,
-    /// Make it the cover of the book.
+    /// Make it the cover of the book; an SVG document is then drawn as AVIF.
     #[serde(default)]
     pub(crate) cover: bool,
 }
@@ -495,7 +499,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Adds a picture from a file, base64 or SVG, encoded as AVIF. A chapter shows it with ![words](path).",
+        description = "Adds a picture from a file, base64 or SVG. An SVG document stays a vector picture, cleaned of scripts and outside references; one that holds a raster picture, or is the cover, is drawn as AVIF, and so is every other picture. A chapter shows it with ![words](path).",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false),
         output_schema = schema_for_output::<PictureAdded>()
     )]

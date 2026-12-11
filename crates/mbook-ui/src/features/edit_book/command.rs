@@ -8,6 +8,7 @@ use super::error::EditError;
 use super::outline::Outline;
 use crate::entities::figure::{FigureKind, FigureSources};
 use futures::channel::oneshot;
+use mbook_converter::StoredPicture;
 
 /// One step of editing. The session applies commands in the order they were
 /// sent.
@@ -65,8 +66,8 @@ pub(crate) enum Command {
     AddPicture {
         /// The path of the new picture.
         path: String,
-        /// The AVIF file.
-        avif: Vec<u8>,
+        /// An AVIF file, or an SVG document and the size of its drawing.
+        picture: StoredPicture,
     },
     /// Removes a picture.
     RemovePicture {

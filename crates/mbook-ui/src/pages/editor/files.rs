@@ -8,15 +8,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, Context, RenderImage, Window};
+use mbook_converter::StoredPicture;
 use rust_i18n::t;
 
 use super::EditorPage;
 use super::commands::{ChapterOp, Origin};
 use super::encode::{Job, Placement, Target, encode_file, words};
 use super::markup::{chapter_start, picture_markdown};
-use super::picture_prompt::ask_picture;
+use super::picture_prompt::{Questions, ask_picture};
 use super::prompts::{PathRequest, ask_path};
-use super::session::{Control, line_and_column, propose_chapter_path, propose_picture_path};
+use super::session::{
+    Control, line_and_column, propose_chapter_path, propose_picture_path, stored_picture_path,
+};
 use crate::entities::catalogue::{BookRow, Catalogue, CatalogueError, Store};
 use crate::entities::picture::{PictureError, decode_avif, picture_file_extensions};
 use crate::features::edit_book::command::Command;
@@ -89,11 +92,14 @@ impl EditorPage {
         self.session.encoding += 1;
         let file = job.file.clone();
         let options = job.options;
+        // The cover is AVIF, so a drawing chosen for it is drawn.
+        let vectors = job.target != Target::Cover;
         let done = job.clone();
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(compute::spawn(move || {
-                    encode_file(&file, options).map_err(|error| words(&name_of(&file), &error))
+                    encode_file(&file, options, vectors)
+                        .map_err(|error| words(&name_of(&file), &error))
                 }))
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -109,26 +115,28 @@ impl EditorPage {
     fn encoded(
         &mut self,
         job: &Job,
-        result: Result<Vec<u8>, String>,
+        result: Result<StoredPicture, String>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.encoder.running = None;
         self.session.encoding = self.session.encoding.saturating_sub(1);
         match result {
-            Ok(avif) => {
+            Ok(picture) => {
                 self.encoder.waiting_for_book = true;
-                let path = job.path.clone();
+                let path = stored_picture_path(job.path.clone(), &picture, self.session.pictures());
                 self.encoder.placing = job.placement.as_ref().map(|placement| {
                     let markdown =
                         picture_markdown(&placement.chapter, &path, &placement.description);
                     (placement.chapter.clone(), markdown)
                 });
-                let (command, origin) = match job.target {
-                    Target::Picture | Target::Chapter => {
-                        (Command::AddPicture { path, avif }, Origin::AddPicture)
+                // A file for the cover was encoded without vectors, so it is
+                // an AVIF file.
+                let (command, origin) = match (job.target, picture) {
+                    (Target::Cover, StoredPicture::Avif(avif)) => {
+                        (Command::SetCover { path, avif }, Origin::SetCover)
                     }
-                    Target::Cover => (Command::SetCover { path, avif }, Origin::SetCover),
+                    (_, picture) => (Command::AddPicture { path, picture }, Origin::AddPicture),
                 };
                 self.send(command, origin, window, cx);
             }
@@ -152,7 +160,10 @@ impl EditorPage {
         };
         self.encoder.prompting = true;
         let name = name_of(&file);
-        let proposal = propose_picture_path(&name, self.session.pictures());
+        // A drawing stays a vector picture, except as the cover.
+        let drawing = target != Target::Cover && is_svg_name(&name);
+        let extension = if drawing { "svg" } else { "avif" };
+        let proposal = propose_picture_path(&name, extension, self.session.pictures());
         // A picture for a chapter goes into the one that is open now.
         let chapter = self.loaded.clone().filter(|_| target == Target::Chapter);
         let title = match (target, &chapter) {
@@ -160,11 +171,15 @@ impl EditorPage {
             (_, Some(_)) => t!("editor.files.add_picture_to_chapter"),
             (_, None) => t!("editor.files.add_picture"),
         };
+        let questions = Questions {
+            describe: chapter.is_some(),
+            encoding: !drawing,
+        };
         ask_picture(
             title,
             name,
             proposal,
-            chapter.is_some(),
+            questions,
             window,
             cx,
             move |this, settings, window, cx| {
@@ -445,6 +460,13 @@ pub(super) fn control_of(target: Target) -> Control {
 fn name_of(file: &std::path::Path) -> String {
     file.file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
+/// Whether a file is named as an SVG document, in any case of `.svg`.
+fn is_svg_name(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
 /// Decodes the AVIF bytes of a cover for the screen.

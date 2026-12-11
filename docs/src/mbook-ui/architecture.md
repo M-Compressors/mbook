@@ -689,8 +689,8 @@ sequenceDiagram
     empty list does when a book is opened.
 - Text that `Chapter::set_text` refused stays in the editor as a draft, and
   the book is not saved while a draft exists: nothing typed is dropped.
-- A picture, or a cover, is added from a file in AVIF, JPEG, PNG, GIF, WebP
-  or BMP, the formats `mbook-converter` reads
+- A picture, or a cover, is added from a file in AVIF, JPEG, PNG, GIF, WebP,
+  BMP or SVG, the formats `mbook-converter` reads
   ([`mbook-converter`, Pictures](../mbook-converter/conversion.md#pictures)). The native picker and
   its selection check use the extensions of these formats.
   - The application decodes and orients every selected file, takes the first
@@ -698,8 +698,16 @@ sequenceDiagram
     6. Optional width and height limits fit the result without upscaling
     or changing its proportions. The encoding runs on a separate task.
     The command that adds the picture is sent when the bytes are ready.
-  - The path the user gives ends in `.avif`; the editor proposes the name of
-    the file with that extension.
+  - A file whose first bytes are those of an SVG document goes to
+    `StoredPicture::from_svg` of `mbook-converter` instead, on the same
+    task: a vector picture, or AVIF at quality 80 when it holds a raster
+    picture or is meant for the cover. `Command::AddPicture` carries a
+    `StoredPicture`, and the session stores it with `Book::add_picture` or
+    `Book::add_svg`.
+  - The editor proposes the name of the file with `.svg` for an SVG file
+    that is not for the cover, and `.avif` otherwise. A drawing proposed as
+    `.svg` that was drawn as AVIF takes the first free `.avif` path of its
+    name.
   - A picture of more than 100,000,000 pixels, the limit of the converter,
     must be refused before it is decoded in full.
   - A save waits for the pictures that are still being encoded.

@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use mbook::{Book, Landmark, Meta, Toc, TocItem};
 use mbook_converter::figure::{self, Palette, Setting};
-use mbook_converter::inline;
+use mbook_converter::{StoredPicture, inline};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
@@ -58,7 +58,9 @@ pub(crate) enum Op {
         path: Option<String>,
         /// The name of the file it came from.
         name: Option<String>,
-        avif: Vec<u8>,
+        /// An AVIF file, or an SVG document and the size of its drawing; an
+        /// AVIF file for the cover.
+        picture: StoredPicture,
         cover: bool,
     },
     RemovePicture(PathArgs),
@@ -150,13 +152,13 @@ pub(crate) fn run(session: &mut Session, op: Op) -> Result<Answer, AgentError> {
         Op::AddPicture {
             path,
             name,
-            avif,
+            picture,
             cover,
         } => Answer::of(&add_picture(
             &mut session.book,
             path,
             name.as_deref(),
-            avif,
+            picture,
             cover,
         )?),
         Op::RemovePicture(args) => {
@@ -784,7 +786,7 @@ fn move_chapter(session: &mut Session, args: MoveChapter) -> Result<Answer, Agen
 
 /// A name for a picture from the name of its file: lower case, with `-` for
 /// what a path should not hold.
-fn picture_name(name: &str) -> Option<String> {
+fn picture_name(name: &str, extension: &str) -> Option<String> {
     let stem = name.rsplit(['/', '\\']).next()?.split('.').next()?;
     let mut out = String::new();
     for character in stem.chars().flat_map(char::to_lowercase) {
@@ -795,32 +797,36 @@ fn picture_name(name: &str) -> Option<String> {
         }
     }
     let out = out.trim_matches('-');
-    (!out.is_empty()).then(|| format!("img/{out}.avif"))
+    (!out.is_empty()).then(|| format!("img/{out}.{extension}"))
 }
 
 fn add_picture(
     book: &mut Book,
     path: Option<String>,
     name: Option<&str>,
-    avif: Vec<u8>,
+    picture: StoredPicture,
     cover: bool,
 ) -> Result<PictureAdded, AgentError> {
+    let extension = picture.extension();
     let path = path
         .or_else(|| {
-            name.and_then(picture_name)
+            name.and_then(|name| picture_name(name, extension))
                 .filter(|path| !taken(book, path))
         })
         .unwrap_or_else(|| {
             (1..=u32::MAX)
-                .map(|number| format!("img/{number:04}.avif"))
+                .map(|number| format!("img/{number:04}.{extension}"))
                 .find(|path| !taken(book, path))
                 .unwrap_or_default()
         });
-    let bytes = avif.len();
-    let picture = if cover {
-        book.set_cover(path, avif)
-    } else {
-        book.add_picture(path, avif)
+    let bytes = match &picture {
+        StoredPicture::Avif(avif) => avif.len(),
+        StoredPicture::Svg { svg, .. } => svg.len(),
+    };
+    // A picture for the cover was encoded without vectors, so it is AVIF.
+    let picture = match picture {
+        StoredPicture::Avif(avif) if cover => book.set_cover(path, avif),
+        picture => actor::add_picture(book, path, picture),
     }
     .map_err(|error| AgentError::of_book(&error, None))?;
     Ok(PictureAdded {

@@ -15,6 +15,7 @@ use crate::shared::compute;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use mbook::{Book, Meta, Toc};
+use mbook_converter::StoredPicture;
 use std::future::Future;
 use std::path::PathBuf;
 
@@ -483,8 +484,8 @@ impl Session {
             Command::MoveChapter { path, index } => move_chapter(book, &path, index)?,
             Command::MoveChapterPath { from, to } => move_chapter_path(book, &from, to)?,
             Command::RemoveChapter { path } => remove_chapter(book, &path)?,
-            Command::AddPicture { path, avif } => {
-                book.add_picture(path, avif)?;
+            Command::AddPicture { path, picture } => {
+                add_picture(book, path, picture)?;
             }
             Command::RemovePicture { path } => {
                 book.remove_picture(&path)
@@ -565,6 +566,19 @@ fn keep_list(book: &mut Book, items: Vec<mbook::TocItem>) -> mbook::Result<()> {
     } else {
         book.set_toc(Toc::Explicit(items));
         Ok(())
+    }
+}
+
+/// Adds a picture in the form it is stored: an AVIF file, or an SVG document
+/// at the size of its drawing.
+pub(crate) fn add_picture(
+    book: &mut Book,
+    path: String,
+    picture: StoredPicture,
+) -> mbook::Result<&mbook::Picture> {
+    match picture {
+        StoredPicture::Avif(avif) => book.add_picture(path, avif),
+        StoredPicture::Svg { svg, size } => book.add_svg(path, svg, size),
     }
 }
 

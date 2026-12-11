@@ -21,7 +21,9 @@ const DECODE_FORMATS: [ImageFormat; 5] = [
     ImageFormat::Bmp,
 ];
 
-/// File extensions offered by the picture picker, including AVIF passthrough.
+/// File extensions offered by the picture picker: AVIF, which passes
+/// through, the formats that are encoded as AVIF, and SVG, which is kept as
+/// a vector picture.
 pub(crate) fn picture_file_extensions() -> Vec<&'static str> {
     std::iter::once("avif")
         .chain(
@@ -29,6 +31,7 @@ pub(crate) fn picture_file_extensions() -> Vec<&'static str> {
                 .into_iter()
                 .flat_map(|format| format.extensions_str().iter().copied()),
         )
+        .chain(std::iter::once("svg"))
         .collect()
 }
 
@@ -188,7 +191,7 @@ mod tests {
     fn the_picture_picker_offers_only_the_supported_picture_extensions() {
         assert_eq!(
             picture_file_extensions(),
-            ["avif", "jpg", "jpeg", "png", "gif", "webp", "bmp"]
+            ["avif", "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"]
         );
     }
 

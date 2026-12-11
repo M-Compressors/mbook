@@ -1,6 +1,7 @@
 //! The editor in headless windows: each size class, the keyboard, the
 //! states of opening, saving and leaving, and the errors at their controls.
 
+use mbook_converter::StoredPicture;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -2526,7 +2527,7 @@ fn a_file_that_is_not_a_picture_is_reported_at_the_control_and_nothing_is_added(
         let message = window.find("pictures-error").label().unwrap().to_owned();
         assert_eq!(
             message,
-            "notes.txt was not added: it is not an AVIF, JPEG, PNG, GIF, WebP or BMP picture."
+            "notes.txt was not added: it is not an AVIF, JPEG, PNG, GIF, WebP, BMP or SVG picture."
         );
     });
     assert!(!dialog_is_open(&setup, cx));
@@ -2560,7 +2561,7 @@ fn a_picture_is_added_to_the_book_by_its_path(cx: &mut TestAppContext) {
         page.send(
             Command::AddPicture {
                 path: "img/p.avif".to_owned(),
-                avif: avif.clone(),
+                picture: StoredPicture::Avif(avif.clone()),
             },
             Origin::AddPicture,
             window,
@@ -2578,7 +2579,7 @@ fn a_picture_is_added_to_the_book_by_its_path(cx: &mut TestAppContext) {
         page.send(
             Command::AddPicture {
                 path: "img/p.avif".to_owned(),
-                avif,
+                picture: StoredPicture::Avif(avif),
             },
             Origin::AddPicture,
             window,
@@ -2779,6 +2780,110 @@ fn png_file(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         .save(&file)
         .unwrap();
     (dir, file)
+}
+
+/// An SVG file of 40 by 20 pixels, with `inside` in the drawing.
+fn svg_file(name: &str, inside: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(name);
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
+         width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\" fill=\"teal\"/>{inside}</svg>"
+    );
+    std::fs::write(&file, svg).unwrap();
+    (dir, file)
+}
+
+/// A PNG picture written into a drawing as a `data:` address.
+fn raster_inside() -> String {
+    use base64::Engine as _;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb([1, 2, 3]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let png = base64::engine::general_purpose::STANDARD.encode(png.get_ref());
+    format!("<image width=\"10\" height=\"10\" xlink:href=\"data:image/png;base64,{png}\"/>")
+}
+
+#[gpui_kit::test]
+fn an_svg_file_joins_the_book_as_a_vector_picture_named_svg(cx: &mut TestAppContext) {
+    let setup = started(cx, 1280.0);
+    let (_dir, file) = svg_file("map.svg", "");
+    act(&setup, cx, |page, window, cx| {
+        page.encode_files(vec![file.clone()], Target::Picture, window, cx);
+    });
+    assert!(dialog_is_open(&setup, cx));
+    frame(&setup, cx, |window, _| {
+        assert!(window.try_find_by_label("Quality (1–100)").is_none());
+        assert!(window.try_find_by_label("Max width (px)").is_none());
+    });
+    click_named(&setup, "Add", cx);
+    click(&setup, "save", cx);
+    let reader = BookReader::open(setup.fixture.roots.book(setup.key)).unwrap();
+    let picture = reader.find_picture("map.svg").unwrap();
+    assert_eq!(
+        (picture.format, picture.size.width, picture.size.height),
+        (mbook::PictureFormat::Svg, 40, 20)
+    );
+}
+
+#[gpui_kit::test]
+fn an_svg_file_that_holds_a_raster_picture_joins_the_book_as_avif(cx: &mut TestAppContext) {
+    let setup = started(cx, 1280.0);
+    let (_dir, file) = svg_file("map.svg", &raster_inside());
+    act(&setup, cx, |page, window, cx| {
+        page.encode_files(vec![file.clone()], Target::Picture, window, cx);
+    });
+    click_named(&setup, "Add", cx);
+    click(&setup, "save", cx);
+    let reader = BookReader::open(setup.fixture.roots.book(setup.key)).unwrap();
+    assert!(reader.find_picture("map.svg").is_none());
+    let picture = reader.find_picture("map.avif").unwrap();
+    assert_eq!(
+        (picture.format, picture.size.width, picture.size.height),
+        (mbook::PictureFormat::Avif, 40, 20)
+    );
+}
+
+#[gpui_kit::test]
+fn an_svg_file_for_the_cover_is_drawn_as_avif(cx: &mut TestAppContext) {
+    let setup = started(cx, 1280.0);
+    click(&setup, "section-cover", cx);
+    let (_dir, file) = svg_file("map.svg", "");
+    act(&setup, cx, |page, window, cx| {
+        page.encode_files(vec![file.clone()], Target::Cover, window, cx);
+    });
+    frame(&setup, cx, |window, _| {
+        assert!(window.try_find_by_label("Quality (1–100)").is_some());
+    });
+    click_named(&setup, "Add", cx);
+    click(&setup, "save", cx);
+    let reader = BookReader::open(setup.fixture.roots.book(setup.key)).unwrap();
+    let cover = reader.cover().unwrap();
+    assert_eq!(
+        (cover.path, cover.size.width, cover.size.height),
+        ("map.avif", 40, 20)
+    );
+}
+
+#[gpui_kit::test]
+fn an_svg_file_that_cannot_be_read_is_reported(cx: &mut TestAppContext) {
+    let setup = started(cx, 1280.0);
+    click(&setup, "section-pictures", cx);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("broken.svg");
+    std::fs::write(&file, "<svg").unwrap();
+    act(&setup, cx, |page, window, cx| {
+        page.encode_files(vec![file.clone()], Target::Picture, window, cx);
+    });
+    click_named(&setup, "Add", cx);
+    frame(&setup, cx, |window, _| {
+        let message = window.find("pictures-error").label().unwrap().to_owned();
+        assert_eq!(
+            message,
+            "broken.svg was not added: it is damaged or cannot be decoded."
+        );
+    });
 }
 
 #[gpui_kit::test]

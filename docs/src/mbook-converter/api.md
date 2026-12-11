@@ -75,6 +75,16 @@ impl FromStr for Format { /* the same names, and common file extensions */ }
 
 // The four structs of options and limits; see "Options and limits".
 
+// A picture in the form a book stores it; with a format that has pictures.
+pub enum StoredPicture { Avif(Vec<u8>), Svg { svg: String, size: mbook::Size } }
+
+impl StoredPicture {
+    #[cfg(any(feature = "epub", feature = "html"))]
+    pub fn from_svg(svg: &[u8], options: PictureOptions, limits: &ConvertLimits)
+        -> Option<StoredPicture>;
+    pub fn extension(&self) -> &'static str;               // "avif" or "svg"
+}
+
 pub use mbook;
 ```
 
@@ -89,6 +99,13 @@ pub use mbook;
   serves any number of conversions.
 - `Format` has every variant whatever features are enabled, so a `match` on
   it does not depend on the feature set.
+- `StoredPicture::from_svg` makes a picture of a book from an SVG document
+  outside a conversion, for an application that adds a drawing by itself.
+  It follows the rule of [SVG pictures](conversion.md#pictures): a static
+  drawing written back by `usvg`, or an AVIF file drawn by `resvg` when the
+  document holds a raster picture or `options.vectors` is `false`. `None`
+  when the bytes are not an SVG document that can be read. The variants go
+  to `Book::add_picture` and `Book::add_svg`.
 - `mbook` is re-exported: `Book`, `WriteOptions`, `Limits` and
   `mbook::Error` appear in this API. No type of any other dependency
   does; the rule of [`mbook`](../mbook/index.md#goals) applies to this crate as well.
