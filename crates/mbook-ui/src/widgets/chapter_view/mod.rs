@@ -14,10 +14,12 @@
 //!   figure or a row of a block. Where the rows of a block are is asked of
 //!   the hit testing of the Kit once the block is painted: a page that ends
 //!   in such a block waits under a sheet of paper, with the whole sheet
-//!   painted, for a frame until its rows are seen. The page shows only its
-//!   own lines and leaves the rest of the sheet blank. With motion, the page
-//!   that leaves is drawn by a second view of the text over or under the
-//!   page turned to, as a leaf of paper (`turn.rs`).
+//!   painted, for a frame until its rows are seen. Rows seen on the page
+//!   shown move only the pages from it on when it starts where it stays, so
+//!   the reader is never sent back to the page before. The page shows only
+//!   its own lines and leaves the rest of the sheet blank. With motion, the
+//!   page that leaves is drawn by a second view of the text over or under
+//!   the page turned to, as a leaf of paper (`turn.rs`).
 //!
 //! # What the Kit does and does not give
 //!
@@ -1246,7 +1248,17 @@ impl ChapterView {
             .map(|(&height, &kind)| Block { height, kind })
             .collect();
         let remade = paging.measures != Some(measures) || paging.heights != heights;
-        if remade {
+        // Where the rows of a block are does not depend on the height of the
+        // page: a window that is only taller or shorter keeps them.
+        let reflowed = paging.heights != heights
+            || paging.measures.is_none_or(|before| {
+                before
+                    != Measures {
+                        page: before.page,
+                        ..measures
+                    }
+            });
+        if reflowed {
             paging.rows.clear();
         }
         let seen = !remade
@@ -1256,15 +1268,35 @@ impl ChapterView {
             return false;
         }
         let before = (paging.page, paging.pages.len());
-        let shown_top = paging.pages.get(paging.page).map(|page| page.top);
+        let shown = paging.pages.get(paging.page).copied();
         let rows = &paging.rows;
-        paging.pages = pages::paginate(&blocks, measures, &|item| rows.get(&item));
+        // Rows seen on a page that starts where it stays move only the pages
+        // from it on: the reader is not taken back to the page before, whose
+        // end would reach into what they are reading.
+        let kept = shown.filter(|page| {
+            seen && blocks.get(page.item).is_some_and(|&block| {
+                pages::starts_settled(block, page.offset, measures, rows.get(&page.item))
+            })
+        });
+        let divided = match kept {
+            Some(page) => pages::paginate_from(
+                &paging.pages[..paging.page],
+                page.top,
+                &blocks,
+                measures,
+                &|item| rows.get(&item),
+            ),
+            None => pages::paginate(&blocks, measures, &|item| rows.get(&item)),
+        };
+        paging.pages = divided;
         paging.heights = heights;
         paging.measures = Some(measures);
-        paging.page = match shown_top {
-            // Rows were seen: the ends of the pages moved by less than a
-            // row, and the reader stays on the page that starts nearest.
-            Some(top) if seen => pages::page_nearest(&paging.pages, top),
+        paging.page = match shown {
+            Some(_) if kept.is_some() => paging.page,
+            // Rows were seen on a page whose start was a guess: the ends of
+            // the pages moved by less than a row, and the reader stays on
+            // the page that starts nearest.
+            Some(page) if seen => pages::page_nearest(&paging.pages, page.top),
             _ => paging.page_of_anchor(measures),
         };
         if seen {

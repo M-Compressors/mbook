@@ -366,15 +366,22 @@ An open book is an entity with two parts.
   and `bounds_for_source_offset` the box of the caret there, which is as
   tall as its row, or as a picture beside it. A place where a row starts and
   no row above reaches past is a place a page may end (`pages::scan`). The
-  rows seen of each block are kept until the heights or the measures
-  change.
+  rows seen of each block are kept until the heights of the blocks, the
+  height of a line or the paragraph gap change. A window that only grows
+  taller or shorter keeps them, since where a row of a block lies does not
+  depend on the height of the page.
 - The Kit answers only for what it painted inside the visible part of its
   view. A page that ends in a block whose rows are not known, or starts in
   one at a place that is not a row, is *unsettled*: it is drawn for a frame
   with its list and its clip as tall as the sheet, so the rows of the next
   block are painted too, under a sheet of paper that hides them. The rows
-  are read before the next frame, the pages are made again, and the reader
-  stays on the page that now starts nearest to where it was. After four
+  are read before the next frame and the pages are made again. When the
+  page shown starts where it stays, at the top of a block, between two
+  lines or at a row seen, it and the pages before it keep their places and
+  only the pages from it on are made again: rows seen on it would otherwise
+  let the page before reach into what the reader is looking at, and take
+  them back to it. When its start was a guess on the grid, the reader stays
+  on the page that now starts nearest to where it was. After four
   frames a page is shown as it is. Until its rows are known, a block that
   does not fit goes to the next page whole, and one taller than a page is
   cut on the grid of the text. On the last page the list stays as tall as

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `mbook-ui`: turning to a page that starts inside a table, a list or code
+  no longer sends the reader back a page. When the height of
+  the page changed as the page was turned, as on a phone, the rows of the
+  block seen so far were forgotten; the page turned to then began at the top
+  of the block, and once its rows were seen the page before reached into it
+  and became the page shown, so the next page could not be reached. The rows
+  seen are now kept while only the height of the page changes, and rows seen
+  on a page whose start stays move neither it nor the pages before it.
+
 ## [v0.4.1](https://github.com/M-Compressors/mbook/releases/tag/v0.4.1) - 2026-12-11
 
 ### Added

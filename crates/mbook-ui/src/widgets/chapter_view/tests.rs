@@ -1761,3 +1761,113 @@ fn the_ghost_lays_its_text_out_again_when_the_window_changes(cx: &mut TestAppCon
     });
     assert_eq!(ghost, Some(main));
 }
+
+/// A chapter of `lines` paragraphs, a table of `rows` rows and a paragraph.
+fn tabled_chapter(lines: usize, rows: usize) -> String {
+    let mut text = String::new();
+    for n in 1..=lines {
+        writeln!(text, "Paragraph {n} before the table.\n").unwrap();
+    }
+    text.push_str("| Variety | Crates | Notes |\n|---|---|---|\n");
+    for n in 1..=rows {
+        writeln!(text, "| Variety {n} | {n} | Picked late in the season |").unwrap();
+    }
+    text.push_str("\nThe end.\n");
+    text
+}
+
+/// A paragraph and a table of two columns whose right cells run over
+/// several lines, as the scenes of a play are listed.
+fn scenes_chapter() -> String {
+    let mut text = String::from(
+        "Сначала идёт пролог, потом первый акт, за ним идёт его ветка из пяти \
+         сцен, затем признание, утро и концовка.\n\n| Часть | Что происходит |\n|---|---|\n",
+    );
+    for (part, what) in [
+        (
+            "Гардероб и пролог",
+            "Наряд и имя. Год назад Мышиный король раскалывает Щелкунчику челюсть",
+        ),
+        (
+            "Акт 1",
+            "Долг в 42 рубля, заказ Дроссельмейера, барон в кондитерской, гадание, \
+             починка часов и разговор на лестнице",
+        ),
+        (
+            "Акт 2",
+            "Бал у советника, мышиная возня под ёлкой, письмо от крёстного и первая встреча",
+        ),
+        (
+            "Ветка",
+            "Пять сцен: лавка, мост, каток, библиотека и последняя ночь перед праздником",
+        ),
+        (
+            "Признание",
+            "Короткая сцена у окна, после которой ничего уже не будет как прежде",
+        ),
+        ("Утро", "Снег, письмо и дорога домой"),
+        ("Концовка", "Одна из трёх, по тому, что было выбрано раньше"),
+    ] {
+        writeln!(text, "| {part} | {what} |").unwrap();
+    }
+    text.push_str("\nПосле таблицы идёт обычный текст главы.\n");
+    text
+}
+
+/// The page that is shown.
+fn shown_page(started: &Started, cx: &mut TestAppContext) -> Page {
+    started.view.read_with(cx, |view, _| {
+        let paging = view.paging.as_ref().unwrap();
+        paging.pages[paging.page]
+    })
+}
+
+#[gpui_kit::test]
+fn a_table_is_turned_through_while_the_window_changes_height(cx: &mut TestAppContext) {
+    // The window of a phone, whose height changes as a page is turned: the
+    // rows of the table seen so far stay, and the reader is not sent back to
+    // the page they left.
+    let text = scenes_chapter();
+    let started = start_paged(cx, 300.0, 560.0);
+    started.view.update(cx, |view, cx| {
+        view.set_chapter(&text, blocks::block_offsets(&text), cx);
+    });
+    settle(&started, cx);
+    let mut height = 560.0;
+    let mut turned = 0;
+    while !started.view.read_with(cx, ChapterView::at_end) {
+        let before = page_number(&started, cx).0;
+        started
+            .view
+            .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
+        height -= 4.0;
+        cx.simulate_window_resize(
+            started.window,
+            gpui_kit::size(gpui_kit::px(300.0), gpui_kit::px(height)),
+        );
+        settle(&started, cx);
+        let (page, count) = page_number(&started, cx);
+        assert_eq!(page, before + 1, "turned from {before} of {count}");
+        turned += 1;
+        assert!(turned < 20, "the pages never end");
+    }
+    assert!(turned > 1, "{turned}");
+}
+
+#[gpui_kit::test]
+fn rows_seen_on_a_page_do_not_send_the_reader_to_the_page_before(cx: &mut TestAppContext) {
+    // The place is the top of the table before the page above it was seen:
+    // that page ends where the table starts, and the table is the next one.
+    let text = tabled_chapter(4, 30);
+    let table = offset_of(&text, "| Variety |");
+    let started = start_paged(cx, 800.0, 400.0);
+    started.view.update(cx, |view, cx| {
+        view.set_chapter(&text, blocks::block_offsets(&text), cx);
+        view.reveal(table, cx);
+    });
+    settle(&started, cx);
+    assert_eq!(page_number(&started, cx).0, 2);
+    let page = shown_page(&started, cx);
+    assert_eq!((page.item, page.offset), (4, 0.0), "{page:?}");
+    assert!(page.settled, "{page:?}");
+}
