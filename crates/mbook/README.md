@@ -236,9 +236,10 @@ match book.save("example.mbook") {
 - **An invalid book cannot be written.** `write` and `save` run `check`
   first and write nothing when it fails.
 - **Short chapters are compressed together.** By default consecutive
-  chapters share text blocks of up to 256 KiB; `WriteOptions::text_block_size`
-  changes the size, and zero gives every chapter a frame of its own, as
-  mbook 0.3.10 and earlier wrote and read.
+  chapters share text blocks of up to 256 KiB, and so do the diagrams,
+  formulas and SVG pictures; `WriteOptions::text_block_size` changes the
+  size, and zero gives every resource a frame of its own, as mbook 0.3.10
+  and earlier wrote and read.
 - **Text is normalised, not repaired.** CRLF and CR become line feeds and a
   byte order mark is dropped. Raw HTML and control characters are reported.
 - **Rendering is the application's job.** Chapters are returned as

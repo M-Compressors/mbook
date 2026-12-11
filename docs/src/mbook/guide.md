@@ -154,9 +154,10 @@ book.save("example.mbook")?;
   `chapter.text()` returns the text as it will be stored.
 - The pixel size of a picture is read from the AVIF file.
 - By default, consecutive chapters are compressed together in text blocks
-  of up to 256 KiB, which makes a book of short chapters much smaller. A
-  reader then decodes a block to show one chapter of it. To give every
-  chapter a frame of its own, or to choose another size:
+  of up to 256 KiB, which makes a book of short chapters much smaller, and
+  so are the diagrams, formulas and SVG pictures. A reader then decodes a
+  block to show one chapter of it. To give every chapter a frame of its
+  own, or to choose another size:
 
 ```rust
 use mbook::WriteOptions;
@@ -219,8 +220,9 @@ book.add_chapter("ch04.md", "![The line to the harbour](img/map.svg)\n")?;
 
 - A chapter shows it like any picture, and `BookReader` gives it a
   `PictureId` whose entry says `PictureFormat::Svg`.
-- The document is stored as it is given, compressed. `mbook` does not parse
-  it. RFC 0001 asks for a static drawing: no scripts, no animation, no
+- The document is stored as it is given, compressed as text: in the text
+  blocks of the diagrams and formulas, or in a frame of its own when
+  `text_block_size` is zero. `mbook` does not parse it. RFC 0001 asks for a static drawing: no scripts, no animation, no
   embedded HTML or raster pictures, no reference outside the document.
   `mbook-converter` writes such a document with `usvg`; a tool of its own
   is expected to do the same, and a reading application draws whatever it

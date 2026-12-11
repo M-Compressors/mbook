@@ -368,8 +368,8 @@ decoding the block.
 A reader that shows chapter 2 decodes the block and takes its second
 element. A block of 256 KiB decodes in a fraction of a millisecond, and for
 a book of many short chapters it makes the text a third smaller
-([ADR-0012](adr/0012-text-blocks.md)). Diagrams and formulas are short texts
-too, and share blocks the same way.
+([ADR-0012](adr/0012-text-blocks.md)). Diagrams, formulas and vector
+pictures are text too, and share blocks of their own the same way.
 
 ### How a reader opens a book
 
@@ -426,9 +426,10 @@ flowchart TD
    anchor definitions (for the chapter's anchor table), and to validate every
    link and picture reference.
 4. Write resources 0 to 4, then the cover, the chapters, the pictures, the
-   diagrams and the formulas. Vector pictures are pictures. A chapter with anchor definitions is preceded
-   by its anchor table. Consecutive chapters, diagrams and formulas may be
-   packed into text blocks.
+   diagrams, the formulas and the vector pictures. A chapter with anchor
+   definitions is preceded by its anchor table. Consecutive chapters, and
+   consecutive diagrams, formulas and vector pictures, may be packed into
+   text blocks.
 
 ### Integration points
 
@@ -686,10 +687,10 @@ Rules for `path`:
 
 Writers **SHOULD** place the landmarks, when the book has any, at position 5,
 then the resource named by `cover`, then all text resources, each directly
-after its anchor table when it has one, then the remaining pictures, then
-the diagrams, then the formulas. Pictures of `kind` 2 and 8 are pictures
-alike in this order. A text block comes directly before the
-first resource it holds, or before the anchor table of that resource. Apart from an anchor table and its chapter, and a
+after its anchor table when it has one, then the remaining pictures of
+`kind` 2, then the diagrams, then the formulas, then the vector pictures. A
+text block comes directly before the first resource it holds, or before the
+anchor table of that resource. Apart from an anchor table and its chapter, and a
 text block and what it holds, readers **MUST NOT** depend on this order.
 
 ### Resource 3: `toc`
@@ -1014,8 +1015,9 @@ A picture resource decodes to one serial output: a complete
 
 ### Vector picture resources
 
-A vector picture resource (`kind` 8) decodes to one serial output: an
-[SVG](https://www.w3.org/TR/SVG2/) document.
+A vector picture resource (`kind` 8) decodes to one serial output, an
+[SVG](https://www.w3.org/TR/SVG2/) document, or is an element of the
+[text block](#text-blocks-1) that holds it.
 
 - The document **MUST** be encoded in UTF-8, and its root element **MUST**
   be an `svg` element in the SVG namespace, `http://www.w3.org/2000/svg`.
@@ -1032,10 +1034,10 @@ A vector picture resource (`kind` 8) decodes to one serial output: an
 - Writers **SHOULD** give the root element a `viewBox`, so that the drawing
   scales, and **SHOULD NOT** depend on fonts that a reader may not have, for
   example by drawing text as outlines.
-- Writers **SHOULD NOT** use the OpenZL *store* graph: an SVG document is
-  text, and the default graph makes it several times smaller.
+- Writers **SHOULD NOT** use the OpenZL *store* graph for a vector picture
+  that has a frame of its own: an SVG document is text, and the default
+  graph makes it several times smaller.
 - Writers **SHOULD** end the `path` of a vector picture with `.svg`.
-- A vector picture is never held by a [text block](#text-blocks-1).
 
 Whatever a document holds, a reader draws it as a static picture: in the
 [secure static mode](https://www.w3.org/TR/svg-integration/#secure-static-mode)
@@ -1091,11 +1093,11 @@ and a reader is not required to render it:
 
 ### Text blocks
 
-A *text block* (`kind` 7) stores several text, diagram and formula resources
-in one frame, so that they are compressed together. A row of `resources`
-whose `kind` is 1, 5 or 6 is *held* by a block when a row of `kind` 7 comes
-before it and every row between the two has `kind` 1, 3, 5 or 6. A row of
-any other kind ends the run of the block before it. Rows of `kind` 3 inside
+A *text block* (`kind` 7) stores several text, diagram, formula and vector
+picture resources in one frame, so that they are compressed together. A row
+of `resources` whose `kind` is 1, 5, 6 or 8 is *held* by a block when a row
+of `kind` 7 comes before it and every row between the two has `kind` 1, 3,
+5, 6 or 8. A row of any other kind ends the run of the block before it. Rows of `kind` 3 inside
 a run are records of their own.
 
 - A held resource has no record in the container. Every other row,

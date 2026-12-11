@@ -107,9 +107,18 @@ pub struct Chapter {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     path: String,
-    format: PictureFormat,
     size: Size,
-    data: Vec<u8>,
+    data: PictureData,
+}
+
+/// The content of a picture, in its format. An SVG document is text, which
+/// a text block stores as a string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PictureData {
+    /// The bytes of an AVIF file.
+    Avif(Vec<u8>),
+    /// An SVG document.
+    Svg(String),
 }
 
 /// One diagram of a [`Book`]: a path and a description in Mermaid notation.
@@ -380,9 +389,8 @@ impl Picture {
         let size = avif::displayed_size(&data).map_err(Error::InvalidPicture)?;
         Ok(Self {
             path,
-            format: PictureFormat::Avif,
             size,
-            data,
+            data: PictureData::Avif(data),
         })
     }
 
@@ -397,9 +405,8 @@ impl Picture {
         }
         Ok(Self {
             path,
-            format: PictureFormat::Svg,
             size,
-            data: svg.into_bytes(),
+            data: PictureData::Svg(svg),
         })
     }
 
@@ -412,7 +419,10 @@ impl Picture {
     /// Whether the picture is an AVIF file or an SVG document.
     #[must_use]
     pub fn format(&self) -> PictureFormat {
-        self.format
+        match self.data {
+            PictureData::Avif(_) => PictureFormat::Avif,
+            PictureData::Svg(_) => PictureFormat::Svg,
+        }
     }
 
     /// The size in pixels, as displayed. For an SVG document, the size of the
@@ -425,7 +435,10 @@ impl Picture {
     /// The AVIF file, or the SVG document as UTF-8.
     #[must_use]
     pub fn data(&self) -> &[u8] {
-        &self.data
+        match &self.data {
+            PictureData::Avif(data) => data,
+            PictureData::Svg(svg) => svg.as_bytes(),
+        }
     }
 }
 
@@ -1048,9 +1061,9 @@ impl Book {
 #[cfg(test)]
 #[cfg(feature = "write")]
 mod tests {
-    use super::{Book, Chapter, Diagram, Formula, Landmark, Picture, Toc, TocItem};
+    use super::{Book, Chapter, Diagram, Formula, Landmark, Picture, PictureData, Toc, TocItem};
     use crate::error::{Error, LandmarkError, PathError, SourceError};
-    use crate::types::{PictureFormat, Size};
+    use crate::types::Size;
 
     /// A chapter with one heading and two paragraphs, the first of them
     /// named.
@@ -1126,12 +1139,11 @@ mod tests {
     fn picture(path: &str) -> Picture {
         Picture {
             path: path.to_owned(),
-            format: PictureFormat::Avif,
             size: Size {
                 width: 1,
                 height: 1,
             },
-            data: Vec::new(),
+            data: PictureData::Avif(Vec::new()),
         }
     }
 

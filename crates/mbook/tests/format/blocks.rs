@@ -4,7 +4,8 @@
 use crate::sample;
 use crate::texts::{CH01, CH02, CH03, DIAGRAM, FORMULA, named_offset};
 use mbook::{
-    Book, BookReader, ChapterId, Destination, Error, Position, ResourceKind, Result, WriteOptions,
+    Book, BookReader, ChapterId, Destination, Error, Position, ResourceKind, Result, Size,
+    WriteOptions,
 };
 use std::io::Cursor;
 
@@ -283,6 +284,36 @@ fn diagrams_and_formulas_share_a_block_after_the_pictures() -> Result<()> {
     };
     assert_eq!(reader.read_diagram(diagram)?, DIAGRAM);
     assert_eq!(reader.read_formula(formula)?, FORMULA);
+    Ok(())
+}
+
+#[test]
+fn an_svg_picture_shares_the_block_of_the_diagrams_and_formulas() -> Result<()> {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 3\"/>\n";
+    let mut book = sample::illustrated()?;
+    book.add_svg(
+        "img/plan.svg",
+        svg,
+        Size {
+            width: 4,
+            height: 3,
+        },
+    )?;
+    let mut reader = open(written(&book)?)?;
+    assert_eq!(
+        kinds(&reader)[5..],
+        [
+            ResourceKind::Picture,
+            ResourceKind::TextBlock,
+            ResourceKind::Diagram,
+            ResourceKind::Formula,
+            ResourceKind::VectorPicture,
+        ]
+    );
+    let Some(id) = reader.find_picture("img/plan.svg").map(|entry| entry.id) else {
+        panic!("the drawing is listed");
+    };
+    assert_eq!(reader.read_picture(id)?, svg.as_bytes());
     Ok(())
 }
 

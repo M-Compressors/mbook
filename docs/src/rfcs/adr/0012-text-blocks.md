@@ -51,9 +51,11 @@ element per resource it holds.
   and keep their numbers. A row that a block holds has no record of its own
   in the container: the resource table has one row per record plus one per
   held resource.
-- A block holds the rows of `kind` 1, 5 and 6 that follow it, up to the next
-  row of another kind. Chapter anchor tables between them are records of
-  their own and do not end the run.
+- A block holds the rows of `kind` 1, 5, 6 and 8 that follow it, up to the
+  next row of another kind. Chapter anchor tables between them are records
+  of their own and do not end the run. Vector pictures (`kind` 8,
+  [ADR-0013](0013-vector-pictures.md)) are SVG documents, text like a
+  diagram, and joined the list on 2026-12-11.
 - A new column of `resources`, `length`, gives the decoded length of every
   held resource, so that a reader knows it without decoding the block.
 
@@ -111,12 +113,13 @@ flowchart LR
 
 The format author confirmed text blocks, and that they are part of version
 1.0 while the format is a draft, on 2026-12-10, and the details below on
-2026-12-11.
+2026-12-11. On 2026-12-11 the format author also asked for vector pictures
+to be held by blocks, as diagrams are.
 
 | Detail | Decision |
 | --- | --- |
 | The code | `kind` 7 |
-| What a block holds | Rows of `kind` 1, 5 and 6 after it, up to a row of another kind than 1, 3, 5 and 6, or the end of the table |
+| What a block holds | Rows of `kind` 1, 5, 6 and 8 after it, up to a row of another kind than 1, 3, 5, 6 and 8, or the end of the table |
 | The frame | A table of one string column, `text`; element *i* is the *i*-th row the block holds |
 | The length of a held resource | Column 4 of `resources`, `length` (`u32`); zero in every other row |
 | A table without `length` | Allowed, and read as zeros, so files written before blocks stay valid |
@@ -126,7 +129,7 @@ The format author confirmed text blocks, and that they are part of version
 ## Consequences
 
 - Easier: books of many small chapters are much smaller, and so are the
-  diagrams and formulas, which are short texts.
+  diagrams, formulas and vector pictures, which are text too.
 - Easier: the tables, positions and links are unchanged; a writer that does
   not use blocks writes the same bytes as before.
 - Harder: a reader decodes a whole block to show one chapter; it may keep
@@ -134,9 +137,13 @@ The format author confirmed text blocks, and that they are part of version
 - Harder: readers written for the earlier draft reject a file with blocks
   with an error about the resource table, not about the version.
 - Harder: an error in a block is an error of every resource it holds.
+- Harder: which kinds a block holds is a list every reader keeps. A reader
+  cannot tell that a block holds a row of a kind it does not know, so it
+  counts that row as a record and rejects the file. A kind can therefore
+  join the list only while no reader of the list without it is in use;
+  vector pictures joined before either was released.
 - To revisit: whether a reader should be told the largest block it may
-  meet; whether pictures that are not AVIF, if a later version has them,
-  may share blocks.
+  meet.
 
 ## Action items
 

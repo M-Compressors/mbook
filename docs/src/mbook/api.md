@@ -182,9 +182,9 @@ impl<R: Read + Seek> BookReader<R> {
 | `read_extra_anchors` | The anchor table of one chapter; nothing when it has none | I/O; a damaged frame; the table is not of the defined shape or breaks a rule of [Chapter anchor tables](../rfcs/0001-mbook-format.md#chapter-anchor-tables); the id came from another book. |
 | `read_landmarks` | The landmarks table; nothing when the book has none | I/O; a damaged frame; the table is not of the defined shape or breaks a rule of [Landmarks](../rfcs/0001-mbook-format.md#landmarks-1). |
 | `read_resolve` | That table, and only when the fragment is not the anchor of a heading | `Error::Unresolved` when the destination is unresolved; otherwise as `read_extra_anchors`. |
-| `read_chapter`, `read_picture` | One record: its own, or the text block that holds the chapter, unless that block was the last one read | I/O; a damaged frame; the resource exceeds its limit; the text is not UTF-8, or a stored position in it is not at the start of a line; the text block that holds it is not of the defined shape or breaks a rule of [Text blocks](../rfcs/0001-mbook-format.md#text-blocks-1); the id came from another book. |
+| `read_chapter`, `read_picture` | One record: its own, or the text block that holds the chapter or the SVG picture, unless that block was the last one read | I/O; a damaged frame; the resource exceeds its limit; the text is not UTF-8, or a stored position in it is not at the start of a line; the text block that holds it is not of the defined shape or breaks a rule of [Text blocks](../rfcs/0001-mbook-format.md#text-blocks-1); the id came from another book. |
 | `read_diagram`, `read_formula` | One record, as for a chapter | I/O; a damaged frame; the resource exceeds its limit; the source is not UTF-8; its text block breaks a rule; the id came from another book. |
-| `load` | Every text, picture, diagram, formula and anchor table record, and the landmarks | As above, for any resource; an extra anchor is not at the start of a line; or the decoded book exceeds the file limit. |
+| `load` | Every text, picture, diagram, formula and anchor table record, and the landmarks | As above, for any resource; an extra anchor is not at the start of a line; an SVG picture is not UTF-8; or the decoded book exceeds the file limit. |
 
 - An error in one resource does not poison the reader; other resources can
   still be read. An error in a text block is an error of every resource it
@@ -494,12 +494,13 @@ replace the mopenzl defaults, which are too small for picture-heavy books.
   that range.
 - `WriteOptions::text_block_size` is the largest decoded size of a
   [text block](../rfcs/0001-mbook-format.md#text-blocks-1). The writer packs
-  consecutive chapters into blocks of up to that size, and the diagrams and
-  formulas into blocks of their own after the pictures; a chapter larger than
-  the size is a block of its own. The size is never larger than
-  `max_resource_bytes`. Zero gives every chapter, diagram and formula a frame
-  of its own, and the file is then written byte for byte as before text
-  blocks existed.
+  consecutive chapters into blocks of up to that size, and the diagrams,
+  formulas and SVG pictures, in that order, into blocks of their own after
+  the AVIF pictures; a resource larger than the size is a block of its own.
+  The size is never larger than `max_resource_bytes`. Zero gives every
+  chapter, diagram, formula and SVG picture a frame of its own, and a file
+  without SVG pictures is then written byte for byte as before text blocks
+  existed.
 
 ## Errors
 

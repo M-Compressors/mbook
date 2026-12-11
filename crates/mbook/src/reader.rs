@@ -445,8 +445,9 @@ impl<R: Read + Seek> BookReader<R> {
     ///
     /// # Errors
     ///
-    /// The source fails, the record is damaged or larger than the limit, or
-    /// the id came from another book.
+    /// The source fails; the record is damaged or larger than the limit; the
+    /// text block that holds an SVG picture breaks a rule; the id came from
+    /// another book.
     pub fn read_picture(&mut self, id: PictureId) -> Result<Vec<u8>> {
         let number = id.number();
         if self.index.picture_id(number).is_none() {
@@ -524,8 +525,9 @@ impl<R: Read + Seek> BookReader<R> {
     ///
     /// As [`read_chapter`](Self::read_chapter),
     /// [`read_picture`](Self::read_picture), [`read_diagram`](Self::read_diagram)
-    /// and [`read_formula`](Self::read_formula), for any resource; or the
-    /// decoded book is larger than the file limit.
+    /// and [`read_formula`](Self::read_formula), for any resource; an SVG
+    /// picture is not UTF-8; or the decoded book is larger than the file
+    /// limit.
     pub fn load(&mut self) -> Result<Book> {
         if self.index.content_len() > self.limits.max_file_bytes {
             return Err(Error::Limit("the decoded book exceeds the file limit"));

@@ -1,11 +1,12 @@
 //! Vector pictures: SVG documents stored as resources of kind 8, shown the
 //! way an AVIF picture is.
 
-use crate::raw::{META, RESOURCES, Raw};
+use crate::raw::{Column, Content, META, RESOURCES, Raw};
 use crate::sample;
-use crate::texts::CH01;
+use crate::texts::{CH01, CH02};
 use mbook::{
     Book, BookReader, Destination, Error, PictureFormat, ProblemKind, ResourceKind, Result, Size,
+    WriteOptions,
 };
 use std::fmt::Write as _;
 use std::io::Cursor;
@@ -225,11 +226,22 @@ fn a_reader_reads_a_vector_picture_of_a_file_built_by_hand() -> Result<()> {
     Ok(())
 }
 
+/// The example in a text block, with the drawing as the last row of the
+/// run of the block, held by it as its third text.
+fn drawing_in_the_block() -> Raw {
+    drawn_figure(Raw::blocked()).with(|raw| {
+        let len = u32::try_from(SUN.len()).unwrap_or(u32::MAX);
+        if let Some(length) = raw.lengths_mut().last_mut() {
+            *length = len;
+        }
+        raw.contents.pop();
+        raw.contents[1] = Content::Table(vec![Column::text(&[CH01, CH02, SUN])]);
+    })
+}
+
 #[test]
-fn a_vector_picture_after_a_text_block_has_a_record_of_its_own() -> Result<()> {
-    let bytes = drawn_figure(Raw::blocked())
-        .build()
-        .map_err(Error::Container)?;
+fn a_vector_picture_in_the_run_of_a_text_block_is_read_from_the_block() -> Result<()> {
+    let bytes = drawing_in_the_block().build().map_err(Error::Container)?;
     let mut reader = open(bytes)?;
     let kinds: Vec<_> = reader.resources().skip(5).map(|row| row.kind).collect();
     assert_eq!(
@@ -242,15 +254,104 @@ fn a_vector_picture_after_a_text_block_has_a_record_of_its_own() -> Result<()> {
             ResourceKind::VectorPicture,
         ]
     );
+    let entry = reader
+        .find_picture("img/sun.svg")
+        .map(|p| (p.id, p.decoded_len));
+    let Some((id, len)) = entry else {
+        panic!("the picture must be listed");
+    };
+    assert_eq!(len, SUN.len() as u64);
+    assert_eq!(reader.read_picture(id)?, SUN.as_bytes());
+    Ok(())
+}
+
+#[test]
+fn a_book_loads_a_vector_picture_held_by_a_text_block() -> Result<()> {
+    let bytes = drawing_in_the_block().build().map_err(Error::Container)?;
+    let book = Book::read(bytes.as_slice())?;
+    let picture = book.picture("img/sun.svg");
+    let kept = picture.map(|p| (p.format(), p.size(), p.data() == SUN.as_bytes()));
+    assert_eq!(kept, Some((PictureFormat::Svg, SUN_SIZE, true)));
+    Ok(())
+}
+
+#[test]
+fn a_vector_picture_is_written_in_a_text_block_after_the_pictures() -> Result<()> {
+    let mut reader = open(written(&with_sun()?)?)?;
+    let kinds: Vec<_> = reader.resources().skip(5).map(|row| row.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ResourceKind::Picture,
+            ResourceKind::TextBlock,
+            ResourceKind::Text,
+            ResourceKind::Text,
+            ResourceKind::Text,
+            ResourceKind::Picture,
+            ResourceKind::TextBlock,
+            ResourceKind::VectorPicture,
+        ]
+    );
     let id = reader.find_picture("img/sun.svg").map(|p| p.id);
     let Some(id) = id else {
         panic!("the picture must be listed");
     };
     assert_eq!(reader.read_picture(id)?, SUN.as_bytes());
-    let chapter = reader.chapters().next().map(|c| c.id);
-    if let Some(chapter) = chapter {
-        assert_eq!(reader.read_chapter(chapter)?, CH01);
-    }
+    Ok(())
+}
+
+#[test]
+fn a_block_size_of_zero_writes_a_vector_picture_as_a_record_of_its_own() -> Result<()> {
+    let mut options = WriteOptions::default();
+    options.text_block_size = 0;
+    let mut bytes = Vec::new();
+    with_sun()?.write_with(&mut bytes, &options)?;
+    let reader = open(bytes)?;
+    let kinds: Vec<_> = reader.resources().skip(5).map(|row| row.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ResourceKind::Picture,
+            ResourceKind::Text,
+            ResourceKind::Text,
+            ResourceKind::Text,
+            ResourceKind::Picture,
+            ResourceKind::VectorPicture,
+        ]
+    );
+    Ok(())
+}
+
+/// The example built by hand, with its figure replaced by bytes that are
+/// not UTF-8 under the kind and size of the drawing.
+fn garbled_drawing() -> Raw {
+    drawn_figure(Raw::example()).with(|raw| {
+        if let Some(figure) = raw.contents.last_mut() {
+            *figure = b"<svg>\xff</svg>".to_vec().into();
+        }
+    })
+}
+
+#[test]
+fn a_book_with_a_vector_picture_that_is_not_utf8_does_not_load() -> Result<()> {
+    let bytes = garbled_drawing().build().map_err(Error::Container)?;
+    let loaded = Book::read(bytes.as_slice());
+    let Err(Error::Malformed { resource, reason }) = loaded else {
+        panic!("the book must be refused, not {loaded:?}");
+    };
+    assert_eq!((resource, reason), (8, "the SVG document is not UTF-8"));
+    Ok(())
+}
+
+#[test]
+fn a_reader_gives_the_bytes_of_a_vector_picture_as_they_are() -> Result<()> {
+    let bytes = garbled_drawing().build().map_err(Error::Container)?;
+    let mut reader = open(bytes)?;
+    let id = reader.find_picture("img/sun.svg").map(|p| p.id);
+    let Some(id) = id else {
+        panic!("the picture must be listed");
+    };
+    assert_eq!(reader.read_picture(id)?, b"<svg>\xff</svg>");
     Ok(())
 }
 

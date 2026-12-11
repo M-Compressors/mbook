@@ -1,6 +1,6 @@
 //! Checking a book and writing it out.
 
-use super::{Book, Chapter, Diagram, Formula, Picture, Slot, Toc, TocItem};
+use super::{Book, Chapter, Diagram, Formula, Picture, PictureData, Slot, Toc, TocItem};
 use crate::analysis::{self, Heading, Reference, ReferenceKind};
 use crate::container::{self, Writer};
 use crate::error::{Error, Problem, ProblemKind, Problems, ResolveError, Result};
@@ -87,12 +87,12 @@ impl Book {
     /// bytes. The landmarks come first, when the book has any, then the
     /// cover, then the chapters in reading order,
     /// each after its anchor table when it has extra anchors, then the other
-    /// pictures, the diagrams and the formulas.
+    /// AVIF pictures, the diagrams, the formulas and the SVG pictures.
     ///
     /// Unless [`WriteOptions::text_block_size`] is zero, consecutive
     /// chapters are packed into text blocks of up to that size, and so are
-    /// the diagrams and formulas; a chapter larger than that is a block of
-    /// its own.
+    /// the diagrams, the formulas and the SVG pictures, which are text too;
+    /// a resource larger than that is a block of its own.
     ///
     /// # Errors
     ///
@@ -121,9 +121,9 @@ impl Book {
                 Content::Chapter(chapter) => out.text(&chapter.text)?,
                 // An AVIF file is entropy-coded already; an SVG document is
                 // text, and compresses as text does.
-                Content::Picture(picture) => match picture.format {
-                    PictureFormat::Avif => out.stored(&picture.data)?,
-                    PictureFormat::Svg => out.compressed(&picture.data)?,
+                Content::Picture(picture) => match &picture.data {
+                    PictureData::Avif(data) => out.stored(data)?,
+                    PictureData::Svg(svg) => out.compressed(svg.as_bytes())?,
                 },
                 Content::Diagram(diagram) => out.text(&diagram.source)?,
                 Content::Formula(formula) => out.text(&formula.source)?,
@@ -172,7 +172,7 @@ impl Book {
                 if self
                     .pictures
                     .get(*index)
-                    .is_some_and(|picture| picture.format == PictureFormat::Avif) =>
+                    .is_some_and(|picture| picture.format() == PictureFormat::Avif) =>
             {
                 Some(*index)
             }
@@ -263,9 +263,10 @@ impl Book {
     }
 
     /// The resources after the five fixed ones, in file order: the
-    /// landmarks, the cover, the chapters, the other pictures, the diagrams
-    /// and the formulas, with text blocks where `chapter_blocks` and
-    /// `block_size` put them.
+    /// landmarks, the cover, the chapters, the other AVIF pictures, the
+    /// diagrams, the formulas and the SVG pictures, with text blocks where
+    /// `chapter_blocks` and `block_size` put them. The cover is an AVIF
+    /// picture.
     fn contents(
         &self,
         landmarks: Option<Vec<LandmarkRow>>,
@@ -294,7 +295,9 @@ impl Book {
         place_run(&mut contents, chapters, chapter_blocks);
         contents.extend(
             pictures()
-                .filter(|(index, _)| Some(*index) != cover)
+                .filter(|(index, picture)| {
+                    Some(*index) != cover && matches!(picture.data, PictureData::Avif(_))
+                })
                 .map(|(_, picture)| own(Content::Picture(picture))),
         );
         let figures = self
@@ -305,6 +308,16 @@ impl Book {
                 self.formulas
                     .iter()
                     .map(|formula| (formula.source.as_str(), None, Content::Formula(formula))),
+            )
+            .chain(
+                self.pictures
+                    .iter()
+                    .filter_map(|picture| match &picture.data {
+                        PictureData::Svg(svg) => {
+                            Some((svg.as_str(), None, Content::Picture(picture)))
+                        }
+                        PictureData::Avif(_) => None,
+                    }),
             );
         let lens = figures.clone().map(|(source, _, _)| source.len());
         let figure_blocks = blocks(lens, block_size);
@@ -645,7 +658,7 @@ impl Content<'_> {
                 width: picture.size.width,
                 height: picture.size.height,
                 ..row(
-                    match picture.format {
+                    match picture.format() {
                         PictureFormat::Avif => KIND_PICTURE,
                         PictureFormat::Svg => KIND_VECTOR,
                     },
@@ -672,7 +685,7 @@ impl Content<'_> {
             // One string for every text it holds.
             Self::Block(texts) => texts.iter().map(|text| text.len() + 4).sum(),
             Self::Chapter(chapter) => chapter.text.len(),
-            Self::Picture(picture) => picture.data.len(),
+            Self::Picture(picture) => picture.data().len(),
             Self::Diagram(diagram) => diagram.source.len(),
             Self::Formula(formula) => formula.source.len(),
         }

@@ -5,8 +5,8 @@
 ### Added
 
 - Text blocks (format 1.0 draft, [ADR-0012](https://m-compressors.github.io/mbook/rfcs/adr/0012-text-blocks.html)):
-  consecutive chapters, and the diagrams and formulas, may share one frame
-  as a resource of kind 7, and the `resources` table gains an optional fifth
+  consecutive chapters, and the diagrams, formulas and vector pictures, may
+  share one frame as a resource of kind 7, and the `resources` table gains an optional fifth
   column, `length`. A book of 2 KiB chapters becomes about a third smaller;
   books with large chapters, about 1% smaller. `BookReader` decodes the
   block of a chapter and keeps the last one, so reading in order decodes
@@ -20,10 +20,14 @@
 - Vector pictures (format 1.0 draft, *proposed*,
   [ADR-0013](https://m-compressors.github.io/mbook/rfcs/adr/0013-vector-pictures.html)):
   an SVG document as a resource of kind 8, with its size in CSS pixels,
-  shown with the picture syntax. A reader of an earlier draft skips it and
+  shown with the picture syntax. An SVG document is text: a text block holds
+  it as it holds a diagram, which the format author decided on 2026-12-11.
+  A reader of an earlier draft skips one that has a frame of its own and
   shows the alternative text. The cover stays AVIF.
-- `Book::add_svg(path, svg, size)` adds one; it is stored as given,
-  compressed, and `mbook` gains no dependency. `PictureFormat`,
+- `Book::add_svg(path, svg, size)` adds one; it is stored as given, after
+  the formulas in their text blocks, and `mbook` gains no dependency.
+  `Book::read` and `BookReader::load` refuse an SVG picture that is not
+  UTF-8. `PictureFormat`,
   `Picture::format`, `PictureEntry::format` and `ResourceKind::VectorPicture`
   tell the two formats apart; `BookReader::cover` gives an AVIF picture only.
 - The converter keeps the SVG pictures of EPUB and HTML as vector pictures,

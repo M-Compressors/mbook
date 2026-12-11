@@ -1,11 +1,12 @@
 //! Loading a whole book into memory.
 
-use super::{Book, Chapter, Diagram, Formula, Landmark, Picture, Toc, TocItem};
+use super::{Book, Chapter, Diagram, Formula, Landmark, Picture, PictureData, Toc, TocItem};
 use crate::container;
 use crate::error::{Error, Result};
 use crate::format::{CONTAINER_MAGIC, FORMAT, SERVICE_COUNT};
 use crate::index::{Index, Storage};
 use crate::options::ReadOptions;
+use crate::types::PictureFormat;
 use mopenzl::TypedOutput;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -132,11 +133,15 @@ impl Book {
         }
         for entry in index.pictures() {
             let number = entry.id.number();
+            let bytes = contents.serial(number)?;
+            let data = match entry.format {
+                PictureFormat::Avif => PictureData::Avif(bytes),
+                PictureFormat::Svg => PictureData::Svg(Index::svg(number, bytes)?),
+            };
             book.place_picture(Picture {
                 path: entry.path.to_owned(),
-                format: entry.format,
                 size: entry.size,
-                data: contents.serial(number)?,
+                data,
             });
         }
         for entry in index.diagrams() {

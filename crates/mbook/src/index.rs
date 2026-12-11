@@ -123,6 +123,11 @@ impl Index {
         String::from_utf8(bytes).map_err(|_| malformed(number, "the text is not UTF-8"))
     }
 
+    /// An SVG document from its decoded bytes.
+    pub(crate) fn svg(number: u32, bytes: Vec<u8>) -> Result<String> {
+        String::from_utf8(bytes).map_err(|_| malformed(number, "the SVG document is not UTF-8"))
+    }
+
     /// Where the content of a resource is stored; `None` for a number past
     /// the table.
     pub(crate) fn storage(&self, number: u32) -> Option<Storage> {
@@ -754,6 +759,7 @@ fn rows(table: Vec<ResourceRow>, decoded_lens: &[u64]) -> Result<Rows> {
             ResourceKind::Text
             | ResourceKind::Diagram
             | ResourceKind::Formula
+            | ResourceKind::VectorPicture
             | ResourceKind::ChapterAnchors => {}
             _ => {
                 close_run(&blocks, in_run)?;
@@ -763,7 +769,10 @@ fn rows(table: Vec<ResourceRow>, decoded_lens: &[u64]) -> Result<Rows> {
         let held = in_run
             && matches!(
                 kind,
-                ResourceKind::Text | ResourceKind::Diagram | ResourceKind::Formula
+                ResourceKind::Text
+                    | ResourceKind::Diagram
+                    | ResourceKind::Formula
+                    | ResourceKind::VectorPicture
             );
         let (storage, decoded_len) = match blocks.last_mut() {
             Some((block, members)) if held => {
@@ -1008,6 +1017,36 @@ mod tests {
         );
         assert_eq!([7, 9].map(|number| index.record(number)), [None, Some(7)]);
         assert_eq!(index.storage(10), None);
+    }
+
+    #[test]
+    fn a_vector_picture_in_the_run_of_a_block_is_held_and_a_picture_is_not() {
+        let mut tables = tables();
+        tables.resources.insert(6, resource(7, "", 0, 0));
+        tables.resources[7].length = 279;
+        tables.resources[8].length = 101;
+        tables
+            .resources
+            .insert(9, resource(8, "img/map.svg", 480, 320));
+        tables.resources[9].length = 900;
+        for row in tables.toc.iter_mut().map(|row| &mut row.resource) {
+            *row += 1;
+        }
+        for row in tables.anchors.iter_mut().map(|row| &mut row.resource) {
+            *row += 1;
+        }
+        let lens = [8, 103, 123, 77, 72, 18_000, 1_300, 42_000];
+        let index = Index::build(VERSION, tables, &lens).unwrap();
+        assert_eq!(
+            [9, 10].map(|number| index.storage(number)),
+            [
+                Some(Storage::Held {
+                    block: 6,
+                    element: 2
+                }),
+                Some(Storage::Record(7)),
+            ]
+        );
     }
 
     #[test]

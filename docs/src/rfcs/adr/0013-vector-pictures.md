@@ -77,8 +77,10 @@ The cover stays an AVIF picture.
 
 ## Format details
 
-All details below are *proposed*: written into the draft, not yet confirmed
-by the format author.
+The details below are *proposed*: written into the draft, not yet confirmed
+by the format author. The exception is the text blocks, which the format
+author decided on 2026-12-11: an SVG document is text, held by a block as a
+diagram is.
 
 | Detail | Proposal |
 | --- | --- |
@@ -89,11 +91,11 @@ by the format author.
 | What a writer stores | A static drawing: no `script`, `foreignObject`, animation elements or event attributes, no raster `image`, and no reference, in an attribute or a style, that is not a fragment of the same document |
 | What a reader does with the rest | Draws the document in secure static mode: it runs no script, plays no animation and fetches nothing |
 | Fonts | A writer should not depend on fonts a reader may lack; the converter draws text as outlines |
-| Compression | The default OpenZL graph: SVG is text and shrinks several times |
-| Text blocks | A vector picture is not held by a text block; its row ends the run of a block before it |
+| Compression | As text: in a text block, or, in a frame of its own, by the default OpenZL graph; SVG shrinks several times |
+| Text blocks | Decided: held by a text block like a diagram or a formula ([ADR-0012](0012-text-blocks.md)). A writer puts the vector pictures after the formulas, so that they share the blocks of the diagrams and formulas. |
 | The recommended file name | `.svg` |
 | The cover | Stays a picture of `kind` 2 |
-| The format version | Stays 1.0, as for kinds 5 to 7; an earlier draft skips the resource and shows the alternative text |
+| The format version | Stays 1.0, as for kinds 5 to 7; a reader of an earlier draft skips a vector picture with a frame of its own and shows the alternative text, and rejects a file whose text block holds one |
 | Checking the document | Not a writer's duty. `mbook` stores the document as it is given and links no XML parser; a tool that writes one is expected to produce the static drawing above. |
 
 ## Consequences
@@ -115,10 +117,12 @@ by the format author.
 
 1. [x] Reader: give `kind` 8 picture ids and its size; read it as a picture
    of another format.
-2. [x] Writer: store an SVG document with the size its writer gives, compressed,
-   among the pictures.
+2. [x] Writer: store an SVG document with the size its writer gives, in the
+   text blocks of the diagrams and formulas, or compressed in a frame of its
+   own when blocks are off.
 3. [x] Converter: keep a drawing of EPUB and HTML as a vector picture,
    normalised by `usvg`; draw it as AVIF when it holds a raster picture, when
    it is the cover, or when the caller asks for AVIF.
 4. [x] Application: draw vector pictures in the reader and the editor.
-5. [ ] The format author confirms the details above.
+5. [x] Reader and writer: hold vector pictures in text blocks (2026-12-11).
+6. [ ] The format author confirms the other details above.

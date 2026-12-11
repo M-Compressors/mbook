@@ -53,17 +53,18 @@ pub struct ReadOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WriteOptions {
-    /// The compression level for tables and chapters; `None` uses the
-    /// default of the compressor. Pictures are always stored.
+    /// The compression level for tables and text; `None` uses the default
+    /// of the compressor. AVIF pictures are always stored.
     pub level: Option<i32>,
     /// The largest decoded size of a text block in bytes. Consecutive
     /// chapters are compressed together in blocks of up to this size, and so
-    /// are the diagrams and formulas, which makes the text of a book of short
-    /// chapters much smaller; a reader then decodes a whole block to show
-    /// one chapter of it. A chapter larger than this is a block of its own.
+    /// are the diagrams, formulas and SVG pictures, which makes the text of a
+    /// book of short chapters much smaller; a reader then decodes a whole
+    /// block to show one chapter of it. A resource larger than this is a
+    /// block of its own.
     ///
-    /// Zero gives every chapter, diagram and formula a frame of its own, as
-    /// files written before text blocks had. The size is never larger than
+    /// Zero gives every chapter, diagram, formula and SVG picture a frame of
+    /// its own, as files written before text blocks had. The size is never larger than
     /// the resource limit. The default is 256 KiB.
     pub text_block_size: u64,
     /// Bounds the written file must stay within.
