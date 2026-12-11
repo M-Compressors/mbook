@@ -5296,7 +5296,7 @@ dependencies = [
 
 [[package]]
 name = "mbook"
-version = "0.3.10"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "github-slugger",
@@ -5310,7 +5310,7 @@ dependencies = [
 
 [[package]]
 name = "mbook-android"
-version = "0.3.10"
+version = "0.4.0"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -5323,7 +5323,7 @@ dependencies = [
 
 [[package]]
 name = "mbook-converter"
-version = "0.3.10"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "alphanumeric-sort",
@@ -5368,7 +5368,7 @@ dependencies = [
 
 [[package]]
 name = "mbook-ui"
-version = "0.3.10"
+version = "0.4.0"
 dependencies = [
  "avif-decode",
  "axum",

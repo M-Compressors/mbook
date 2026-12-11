@@ -93,7 +93,7 @@ with `Setting::Line` and placed on the line at `baseline()`.
 
 ```toml
 # Cargo.toml: only EPUB and FB2
-mbook-converter = { version = "0.3", default-features = false, features = ["epub", "fb2"] }
+mbook-converter = { version = "0.4", default-features = false, features = ["epub", "fb2"] }
 ```
 
 ```rust

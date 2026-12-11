@@ -25,7 +25,7 @@ decodes everything in one pass.
 
 ```toml
 [dependencies]
-mbook = "0.3"
+mbook = "0.4"
 ```
 
 | Page | What it answers |

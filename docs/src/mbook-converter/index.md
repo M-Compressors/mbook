@@ -29,7 +29,7 @@ format, what the crate does not do yet.
 
 ```toml
 [dependencies]
-mbook-converter = "0.3"
+mbook-converter = "0.4"
 ```
 
 | Page | What it answers |

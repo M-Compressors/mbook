@@ -212,7 +212,7 @@ feature enables as well; plain text keeps their alternative text.
 
 ```toml
 # Only EPUB and FB2
-mbook-converter = { version = "0.3", default-features = false, features = ["epub", "fb2"] }
+mbook-converter = { version = "0.4", default-features = false, features = ["epub", "fb2"] }
 ```
 
 ## What a conversion does
