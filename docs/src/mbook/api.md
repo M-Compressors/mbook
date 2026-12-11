@@ -472,7 +472,7 @@ pub struct Limits {
 #[non_exhaustive] pub struct ReadOptions  { pub limits: Limits }
 #[non_exhaustive]
 pub struct WriteOptions {
-    pub level: Option<i32>,
+    pub level: Option<i32>,         // 16 by default; None leaves it to mopenzl
     pub text_block_size: u64,       // 256 KiB by default; 0 writes no text blocks
     pub limits: Limits,
 }
@@ -492,7 +492,8 @@ replace the mopenzl defaults, which are too small for picture-heavy books.
   read, not when the file is opened.
 - A `Book` holds everything decoded. `max_file_bytes` therefore also bounds
   the decoded size of a book that `Book::read` or `BookReader::load` builds.
-- `WriteOptions::level` outside the range of the compressor is brought into
+- `WriteOptions::level` is 16 by default; `None` uses the default of
+  mopenzl, 6. A level outside the range of the compressor is brought into
   that range.
 - `WriteOptions::text_block_size` is the largest decoded size of a
   [text block](../rfcs/0001-mbook-format.md#text-blocks-1). The writer packs

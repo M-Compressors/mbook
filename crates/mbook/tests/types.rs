@@ -66,8 +66,8 @@ fn read_options_start_from_the_default_limits() {
 }
 
 #[test]
-fn write_options_leave_the_level_to_the_compressor() {
-    assert_eq!(WriteOptions::default().level, None);
+fn write_options_compress_at_level_16_by_default() {
+    assert_eq!(WriteOptions::default().level, Some(16));
 }
 
 #[test]

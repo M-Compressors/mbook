@@ -1324,13 +1324,13 @@ bytes.
 Informative. A technical book of 11 chapters, 167 contents entries and 45
 pictures, published as an EPUB, was converted with `mbook-converter` 0.4.0 at
 its defaults: AVIF quality 80 and speed 6, text blocks of 256 KiB, and
-mopenzl 0.2.10 at its default level. AVIF at this quality is lossy; the text is unchanged by compression.
+mopenzl 0.2.10 at level 16. AVIF at this quality is lossy; the text is unchanged by compression.
 
 | Part | EPUB | mbook |
 | --- | ---: | ---: |
-| Whole file | 7,001,213 B | 1,595,863 B |
+| Whole file | 7,001,213 B | 1,581,021 B |
 | Pictures | 6,705,021 B, 45 PNG and JPEG files | 1,382,138 B, 43 AVIF files |
-| Text, metadata, navigation and index | 247,429 B of deflated XHTML, CSS and XML | 213,725 B |
+| Text, metadata, navigation and index | 247,429 B of deflated XHTML, CSS and XML | 198,883 B |
 | Embedded font | 40,495 B | none: fonts belong to the reader |
 
 The chapters are 858,730 bytes of XHTML in the EPUB and 613,128 bytes of
@@ -1350,7 +1350,7 @@ the file in the page cache.
 | Decode it and parse it into a tree with `markdown` 1.0 | 6.2 ms |
 
 All chapters together decode at 1,370 MB/s. The Russian translation of the
-same book, with the same pictures, went from 7,104,418 to 1,698,564 bytes;
+same book, with the same pictures, went from 7,104,418 to 1,658,470 bytes;
 it opens in 117 µs, against 199 µs for its EPUB, and its text decodes at
 1,760 MB/s.
 

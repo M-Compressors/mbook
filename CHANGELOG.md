@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `WriteOptions::default()` compresses tables and text at level 16 instead
+  of the default of mopenzl, 6; `level: None` still leaves it to mopenzl.
+  The text part of the measured book is 6.9% smaller (12.7% for its Russian
+  edition), writing it takes about 50 ms instead of 6 ms, and decoding is at
+  most 7% slower. The converter and the application write at level 16 too.
+- The written bytes changed: `tests/fixtures/example.mbook` and
+  `tests/fixtures/example-blocks.mbook` were regenerated.
+- The measurements in the `README.md` and RFC 0001 were repeated with
+  `mbook-converter` 0.4.0: the measured book is 1,581,021 bytes, its text
+  part 198,883 bytes.
+
 ## [v0.4.0](https://github.com/M-Compressors/mbook/releases/tag/v0.4.0) - 2026-12-11
 
 ### Added

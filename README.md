@@ -106,9 +106,9 @@ and typed columns.
 
 | | EPUB | mbook |
 | --- | ---: | ---: |
-| File | 7,001,213 B | **1,595,863 B** |
+| File | 7,001,213 B | **1,581,021 B** |
 | Pictures | 6,705,021 B | 1,382,138 B |
-| Text, metadata and navigation | 247,429 B | 213,725 B |
+| Text, metadata and navigation | 247,429 B | 198,883 B |
 | Title and contents ready | 164 µs with `rbook` | **80 µs** |
 | Largest chapter decoded | not measured | 108 µs for 175 KB |
 

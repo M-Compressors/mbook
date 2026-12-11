@@ -54,7 +54,8 @@ pub struct ReadOptions {
 #[non_exhaustive]
 pub struct WriteOptions {
     /// The compression level for tables and text; `None` uses the default
-    /// of the compressor. AVIF pictures are always stored.
+    /// of the compressor, which is 6. The default is 16. AVIF pictures are
+    /// always stored.
     pub level: Option<i32>,
     /// The largest decoded size of a text block in bytes. Consecutive
     /// chapters are compressed together in blocks of up to this size, and so
@@ -74,7 +75,7 @@ pub struct WriteOptions {
 impl Default for WriteOptions {
     fn default() -> Self {
         Self {
-            level: None,
+            level: Some(16),
             text_block_size: 256 << 10,
             limits: Limits::default(),
         }
