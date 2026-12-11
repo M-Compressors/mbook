@@ -8,6 +8,7 @@ use github_slugger::Slugger;
 use markdown::ParseOptions;
 use markdown::mdast::Node;
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 /// One heading of a chapter.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +51,37 @@ pub(crate) struct Analysis {
     /// Where each piece of raw HTML starts.
     pub(crate) html: Vec<u32>,
 }
+
+/// The analysis of the text of one chapter, made at most once: by the call
+/// that stores the text, or by the first check of a chapter that was loaded
+/// from a file. Parsing is most of the cost of checking and writing a book,
+/// so a chapter is not parsed again while its text stays the same.
+///
+/// The memo must be replaced together with the text. Two memos are equal:
+/// what they hold follows from the text, which the chapter compares.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Memo(OnceLock<Analysis>);
+
+impl Memo {
+    /// The analysis of `text`, which must be the text the memo was made for.
+    pub(crate) fn get(&self, text: &str) -> &Analysis {
+        self.0.get_or_init(|| analyse(text))
+    }
+}
+
+impl From<Analysis> for Memo {
+    fn from(analysis: Analysis) -> Self {
+        Self(OnceLock::from(analysis))
+    }
+}
+
+impl PartialEq for Memo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Memo {}
 
 /// Parses a chapter as the dialect of RFC 0001: `CommonMark` with the GFM
 /// extensions.
@@ -196,7 +228,24 @@ fn to_offset(offset: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reference, ReferenceKind, analyse, anchors, extra_anchors};
+    use super::{Memo, Reference, ReferenceKind, analyse, anchors, extra_anchors};
+
+    #[test]
+    fn an_empty_memo_parses_the_text_it_is_asked_about() {
+        let text = "# One\n\n[x](a.md)\n";
+        assert_eq!(Memo::default().get(text), &analyse(text));
+    }
+
+    #[test]
+    fn a_filled_memo_answers_without_parsing_again() {
+        let memo = Memo::from(analyse("# One\n"));
+        assert_eq!(memo.get("# Two\n\n## Three\n"), &analyse("# One\n"));
+    }
+
+    #[test]
+    fn memos_are_equal_whatever_they_hold() {
+        assert_eq!(Memo::default(), Memo::from(analyse("# One\n")));
+    }
 
     fn headings(text: &str) -> Vec<(u32, u8, String)> {
         analyse(text)

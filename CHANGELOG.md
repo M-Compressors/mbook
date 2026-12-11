@@ -52,6 +52,15 @@
 
 ### Changed
 
+- A conversion is about six times faster on text: an EPUB with 1.46 MB of
+  HTML took 420 ms and takes 72 ms with the `rayon` feature, 131 ms without
+  it, and the files are the same, byte for byte. The converter reads chapters with
+  `pulldown-cmark` and keeps `markdown` for the texts it cannot be trusted
+  with; `mbook` and the format keep `markdown`.
+- `Book::check` and `Book::write` no longer parse a chapter whose text has
+  not changed: a chapter keeps the analysis made when its text was stored.
+- The `rayon` feature of the converter also reads the sections of every
+  format on all cores, not only the pictures.
 - `ProblemKind::MissingCover` also reports a `cover` that names a vector
   picture; its message is now "the cover is not an AVIF picture of the
   book". A converted book names its SVG drawings `img/NNNN.svg`.

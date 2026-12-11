@@ -90,9 +90,27 @@ the source format.
 
 ### Markdown
 
-Every chapter is parsed with `markdown` 1.0.0, configured for the
-[dialect](../rfcs/0001-mbook-format.md#dialect) as in `mbook`, and changed at the
-positions the parser reports:
+Every chapter is parsed as the
+[dialect](../rfcs/0001-mbook-format.md#dialect) and changed at the positions the
+parser reports. `pulldown-cmark` 0.13 reads a chapter, many times faster
+than `markdown` 1.0.0, which `mbook` checks a book with; `markdown` reads the
+chapters that `pulldown-cmark` cannot be trusted with, and both give the
+same positions:
+
+- a second link reference definition of a label, which `pulldown-cmark`
+  does not report;
+- a label of a definition with a backslash, an entity or a line break;
+- a bare `xmpp:` address, which GFM makes a link and `pulldown-cmark` does
+  not; the other bare addresses lead out of the book and stay as they are;
+- blocks that run into each other without an empty line where the two
+  parsers read the lines differently: a table right after or before a line
+  of text, a line that starts with `|` inside a paragraph, a list item or a
+  block quote, a row of a table without a `|`, a line of a top-level
+  paragraph indented as code, and a definition right after a line of a
+  block quote or a list.
+
+The same rule decides how an EPUB or HTML front end reads the Markdown that
+`htmd` wrote, and how a section longer than 256 KiB is cut. The changes:
 
 | Found | Becomes | Warning |
 | --- | --- | --- |
@@ -107,6 +125,16 @@ positions the parser reports:
 | A character below U+0020 other than line feed and tab | Nothing | No |
 
 Text is normalised to Unicode NFC.
+
+### Work on all cores
+
+With the `rayon` feature, the work that is the same for every section is
+done for all sections at once, on the pool that encodes the pictures: the
+EPUB front end converts the items of its spine, and the assembler cleans
+and cuts the sections, has `mbook` name the headings of each chapter and
+parses the chapters. Rewriting the chapters, storing their pictures and
+giving `mbook` their final text happen one after another, in reading order.
+The book is the same, byte for byte, with the feature and without it.
 
 ### Links and footnotes
 

@@ -63,11 +63,11 @@
 //!   paragraph of text, with `MarkupDropped` for the nesting.
 
 use crate::assemble::rewrite::{self, Fate, Rules};
+use crate::assemble::syntax::{self, BlockKind, Syntax};
 use crate::error::{Error, Result};
 use crate::format::Format;
 use crate::markdown;
 use crate::report::WarningKind;
-use ::markdown::mdast::Node as Mdast;
 use htmd::HtmlToMarkdown;
 use htmd::element_handler::{
     Context, ContextKind, Element, ElementHandler, HandlerResult, Handlers,
@@ -1005,16 +1005,16 @@ fn marks(indexes: &[usize], ids: &[String], seen: &mut HashSet<String>) -> (Stri
 /// Reads what `htmd` wrote as top-level blocks. A mark goes in front of the
 /// block that held its placeholder; one in a block with no text of its own
 /// goes in front of the next block, or of the last one.
-fn blocks(written: &str, tree: &Mdast, ids: &[String], seen: &mut HashSet<String>) -> Vec<Block> {
+fn blocks(
+    written: &str,
+    parsed: &Syntax,
+    ids: &[String],
+    seen: &mut HashSet<String>,
+) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
     let mut pending: Vec<usize> = Vec::new();
-    for child in tree.children().map(Vec::as_slice).unwrap_or_default() {
-        let Some(position) = child.position() else {
-            continue;
-        };
-        let raw = written
-            .get(position.start.offset..position.end.offset)
-            .unwrap_or_default();
+    for child in &parsed.blocks {
+        let raw = written.get(child.range.clone()).unwrap_or_default();
         let found = find_tokens(raw);
         let text = without(raw, &found);
         let held = found
@@ -1030,7 +1030,7 @@ fn blocks(written: &str, tree: &Mdast, ids: &[String], seen: &mut HashSet<String
         front.push_str(&text);
         out.push(Block {
             text: front,
-            h1: matches!(child, Mdast::Heading(heading) if heading.depth == 1),
+            h1: child.kind == BlockKind::Heading(1),
             ids: marked,
             notes: found
                 .iter()
@@ -1087,11 +1087,9 @@ where
     L: FnMut(&str) -> Option<String>,
     P: FnMut(&str) -> Result<Option<String>>,
 {
-    let Some(tree) = rewrite::parse(written) else {
-        return (String::new(), Vec::new());
-    };
+    let parsed = syntax::parse(written);
     let mut seen = HashSet::new();
-    let blocks = blocks(written, &tree, &state.ids, &mut seen);
+    let blocks = blocks(written, &parsed, &state.ids, &mut seen);
     let mut groups: Vec<Vec<&Block>> = Vec::new();
     for block in &blocks {
         match groups.last_mut() {
@@ -1165,10 +1163,8 @@ where
 {
     /// The text with its links and pictures mapped.
     fn run(&mut self, text: &str) -> String {
-        let Some(tree) = rewrite::parse(text) else {
-            return text.to_owned();
-        };
-        let scan = rewrite::scan(&tree);
+        let parsed = syntax::parse(text);
+        let scan = rewrite::scan(&parsed);
         let first = self.unmapped.len();
         let mut warnings = Vec::new();
         let link = |destination: &str| match (self.links.borrow_mut())(destination) {
@@ -1190,7 +1186,7 @@ where
         let mark = |name: &str| Some(name.to_owned());
         let mut out = rewrite::rewrite(
             text,
-            &tree,
+            &parsed,
             &scan,
             Rules {
                 location: "",

@@ -404,7 +404,9 @@ without them gets no table.
 
 - **Extra anchors are computed from the text**, by the same parse that finds
   the headings. `add_chapter`, `insert_chapter` and `set_text` compute them;
-  no call takes a name or an offset. An edit therefore keeps every name
+  no call takes a name or an offset. The chapter keeps what that parse
+  found, so `check` and `write` do not parse a chapter whose text has not
+  changed; a chapter loaded from a file is parsed by the first of them. An edit therefore keeps every name
   whose definition it keeps, and removes a name by removing its line.
 - A definition that repeats the name of a heading of the chapter, or of an
   earlier anchor definition, adds no anchor, as RFC 0001 says.

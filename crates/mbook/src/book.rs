@@ -98,6 +98,9 @@ pub struct Chapter {
     anchors: Vec<Anchor>,
     /// The anchors of the chapter's own table, sorted by offset.
     extra_anchors: Vec<Anchor>,
+    /// What the checks learn from `text`; replaced with it.
+    #[cfg(feature = "write")]
+    analysis: analysis::Memo,
 }
 
 /// One picture of a [`Book`]: a path and an AVIF file or an SVG document.
@@ -266,12 +269,13 @@ impl Chapter {
     /// Normalises the text and computes its anchors.
     #[cfg(feature = "write")]
     fn new(path: String, text: String) -> Result<Self> {
-        let (text, anchors, extra_anchors) = stored(text)?;
+        let (text, anchors, extra_anchors, analysis) = stored(text)?;
         Ok(Self {
             path,
             text,
             anchors,
             extra_anchors,
+            analysis,
         })
     }
 
@@ -345,7 +349,7 @@ impl Chapter {
     /// The text contains a control character other than line feed and tab.
     #[cfg(feature = "write")]
     pub fn set_text(&mut self, text: impl Into<String>) -> Result<()> {
-        (self.text, self.anchors, self.extra_anchors) = stored(text.into())?;
+        (self.text, self.anchors, self.extra_anchors, self.analysis) = stored(text.into())?;
         Ok(())
     }
 
@@ -367,10 +371,10 @@ impl Chapter {
     }
 }
 
-/// The stored form of chapter text, the anchors of its headings and its
-/// extra anchors.
+/// The stored form of chapter text, the anchors of its headings, its extra
+/// anchors and the analysis they were made from.
 #[cfg(feature = "write")]
-fn stored(text: String) -> Result<(String, Vec<Anchor>, Vec<Anchor>)> {
+fn stored(text: String) -> Result<(String, Vec<Anchor>, Vec<Anchor>, analysis::Memo)> {
     let text = text::normalize(text)?;
     // Positions inside a chapter are 32-bit offsets.
     if u32::try_from(text.len()).is_err() {
@@ -379,7 +383,7 @@ fn stored(text: String) -> Result<(String, Vec<Anchor>, Vec<Anchor>)> {
     let analysis = analysis::analyse(&text);
     let anchors = analysis::anchors(&analysis.headings);
     let extra_anchors = analysis::extra_anchors(&analysis.named_lines, &anchors);
-    Ok((text, anchors, extra_anchors))
+    Ok((text, anchors, extra_anchors, analysis.into()))
 }
 
 impl Picture {
@@ -1133,6 +1137,7 @@ mod tests {
             text: format!("# {path}\n"),
             anchors: Vec::new(),
             extra_anchors: Vec::new(),
+            analysis: crate::analysis::Memo::default(),
         }
     }
 

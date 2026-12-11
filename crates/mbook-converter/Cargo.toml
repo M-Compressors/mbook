@@ -26,8 +26,8 @@ html = ["dep:htmd", "dep:base64", "dep:encoding_rs", "dep:chardetng", "dep:image
 # assembler reads every chapter with it.
 md = ["dep:github-slugger", "dep:encoding_rs", "dep:chardetng"]
 txt = ["dep:encoding_rs", "dep:chardetng"]
-# Encodes the pictures of a source on all cores at once instead of one after
-# another. Without a format that carries pictures it does nothing.
+# Encodes the pictures of a source and reads its sections on all cores at
+# once instead of one after another. The book is the same.
 rayon = ["dep:rayon"]
 # All writers, their AVIF decoder, and the drawing of diagrams and formulas
 # (`figure`). This feature currently needs Rust 1.98.
@@ -42,7 +42,7 @@ export = [
     "dep:image",
     "dep:krilla",
     "dep:merman",
-    "dep:pulldown-cmark",
+    "pulldown-cmark/html",
     "dep:pulldown-cmark-to-cmark",
     "dep:quick-xml",
     "dep:ratex-font",
@@ -69,7 +69,8 @@ unicode-normalization = "0.1"
 uuid = { workspace = true, features = ["v5"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 image = { workspace = true, optional = true }
-# The thread pool on which `image` and `rav1e` already encode a picture.
+# The thread pool on which `image` and `rav1e` already encode a picture; the
+# sections are read on it too.
 rayon = { workspace = true, optional = true }
 encoding_rs = { version = "0.8", optional = true }
 github-slugger = { workspace = true, optional = true }
@@ -85,8 +86,10 @@ quick-xml = { version = "0.42", features = ["encoding", "escape-html"], optional
 alphanumeric-sort = { version = "1.5", optional = true }
 undoc = { version = "0.31", default-features = false, features = ["docx"], optional = true }
 unpdf = { version = "0.57", default-features = false, features = ["raster"], optional = true }
-# The writers share a stream of CommonMark events.
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"], optional = true }
+# Reads the Markdown of a section while it is assembled, many times faster
+# than `markdown` (`assemble/syntax.rs`); the writers share its stream of
+# CommonMark events.
+pulldown-cmark = { version = "0.13", default-features = false }
 pulldown-cmark-to-cmark = { version = "23", optional = true }
 html-escape = { version = "0.3", optional = true }
 xmlwriter = { version = "0.1", optional = true }

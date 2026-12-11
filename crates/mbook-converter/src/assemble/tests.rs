@@ -530,7 +530,7 @@ mod pictures {
     fn a_scan_finds_the_pictures_of_images_and_of_their_definitions() {
         use super::super::rewrite;
         let text = "![a](a.png) ![b][b] [link](c.png) [d]\n\n[b]: b%20x.png\n[d]: d.png\n";
-        let scan = rewrite::scan(&rewrite::parse(text).unwrap());
+        let scan = rewrite::scan(&super::super::syntax::parse(text));
         assert_eq!(scan.pictures, ["a.png", "b%20x.png"]);
     }
 
@@ -538,7 +538,7 @@ mod pictures {
     #[test]
     fn a_chapter_without_pictures_scans_none() {
         use super::super::rewrite;
-        let scan = rewrite::scan(&rewrite::parse("Text and [a link](a.png).\n").unwrap());
+        let scan = rewrite::scan(&super::super::syntax::parse("Text and [a link](a.png).\n"));
         assert_eq!(scan.pictures, Vec::<String>::new());
     }
 

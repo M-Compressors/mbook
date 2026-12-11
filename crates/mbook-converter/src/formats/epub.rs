@@ -67,7 +67,8 @@ use crate::error::{Error, Result};
 use crate::format::Format;
 use crate::markdown;
 use crate::options::ConvertOptions;
-use crate::report::Warning;
+use crate::parallel;
+use crate::report::{Warning, WarningKind};
 use crate::xhtml;
 use ::markdown::mdast::Node;
 use ::markdown::{ParseOptions, to_mdast};
@@ -164,7 +165,7 @@ pub(crate) fn read(source: &[u8], options: &ConvertOptions) -> Result<Draft> {
         .and_then(|entry| paths::resolve("", entry.href().as_str()))
         .map(|reference| reference.path)
         .filter(|path| picture_names.contains(path));
-    let mut items = read_items(&epub, &mut archive, &picture_names, limits.max_resources)?;
+    let items = read_items(&epub, &mut archive, &picture_names, limits.max_resources)?;
 
     // The first pass finds out which elements every section has and which
     // spine items show nothing but the cover; the links of the second say so.
@@ -173,9 +174,9 @@ pub(crate) fn read(source: &[u8], options: &ConvertOptions) -> Result<Draft> {
         pictures: picture_names,
     };
     let mut skipped = HashSet::new();
-    for item in &mut items {
-        let first = first_pass(item, &targets, cover.as_deref())?;
-        match first {
+    let firsts = parallel::map(&items, |item| first_pass(item, &targets, cover.as_deref()));
+    for (item, first) in items.iter().zip(firsts) {
+        match first? {
             Some(ids) => {
                 targets.sections.insert(
                     item.path.clone(),
@@ -192,28 +193,30 @@ pub(crate) fn read(source: &[u8], options: &ConvertOptions) -> Result<Draft> {
     }
 
     let mut draft = Draft::default();
-    for item in &items {
-        if skipped.contains(&item.path) {
-            continue;
-        }
-        let markdown = if item.kind == Kind::Picture {
+    let kept: Vec<&Item> = items
+        .iter()
+        .filter(|item| !skipped.contains(&item.path))
+        .collect();
+    let converted = parallel::map(&kept, |item| -> Result<(String, Vec<WarningKind>)> {
+        if item.kind == Kind::Picture {
             let figure = markdown::image("", &markdown::encoded_path(&item.path), None);
-            format!("{figure}\n")
-        } else {
-            let document = xhtml::convert(
-                Format::Epub,
-                &item.text,
-                |href| targets.link(&item.path, href),
-                |src| Ok(targets.picture(&item.path, src)),
-            )?;
-            draft.warnings.extend(
-                document
-                    .warnings
-                    .into_iter()
-                    .map(|kind| Warning::new(kind, &item.name)),
-            );
-            document.markdown
-        };
+            return Ok((format!("{figure}\n"), Vec::new()));
+        }
+        let document = xhtml::convert(
+            Format::Epub,
+            &item.text,
+            |href| targets.link(&item.path, href),
+            |src| Ok(targets.picture(&item.path, src)),
+        )?;
+        Ok((document.markdown, document.warnings))
+    });
+    for (item, converted) in kept.into_iter().zip(converted) {
+        let (markdown, warnings): (String, Vec<_>) = converted?;
+        draft.warnings.extend(
+            warnings
+                .into_iter()
+                .map(|kind| Warning::new(kind, &item.name)),
+        );
         draft.sections.push(Section {
             name: item.name.clone(),
             markdown,

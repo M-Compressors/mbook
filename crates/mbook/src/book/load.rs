@@ -128,6 +128,9 @@ impl Book {
                 // the chapter is replaced.
                 anchors: index.anchors(number).to_vec(),
                 extra_anchors,
+                // Parsed by the first check, if there is one.
+                #[cfg(feature = "write")]
+                analysis: crate::analysis::Memo::default(),
             };
             book.place_chapter(book.chapters.len(), chapter);
         }

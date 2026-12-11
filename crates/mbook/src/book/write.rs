@@ -1,7 +1,7 @@
 //! Checking a book and writing it out.
 
 use super::{Book, Chapter, Diagram, Formula, Picture, PictureData, Slot, Toc, TocItem};
-use crate::analysis::{self, Heading, Reference, ReferenceKind};
+use crate::analysis::{Heading, Reference, ReferenceKind};
 use crate::container::{self, Writer};
 use crate::error::{Error, Problem, ProblemKind, Problems, ResolveError, Result};
 use crate::format::{
@@ -343,7 +343,7 @@ impl Book {
                 ProblemKind::ForbiddenCharacter(found.character),
             );
         }
-        let analysis = analysis::analyse(&chapter.text);
+        let analysis = chapter.analysis.get(&chapter.text);
         for &offset in &analysis.html {
             report(offset, ProblemKind::RawHtml);
         }
@@ -352,7 +352,7 @@ impl Book {
                 report(reference.offset, kind);
             }
         }
-        analysis.headings
+        analysis.headings.clone()
     }
 
     /// What is wrong with a link or a picture of a chapter, if anything. A

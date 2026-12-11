@@ -6,6 +6,7 @@ mod meta;
 mod pictures;
 pub(crate) mod rewrite;
 mod split;
+pub(crate) mod syntax;
 
 #[cfg(feature = "epub")]
 use crate::draft::DraftLandmark;
@@ -15,6 +16,7 @@ use crate::draft::{Draft, Section};
 use crate::error::{Error, Result};
 use crate::markdown as md;
 use crate::options::ConvertOptions;
+use crate::parallel;
 use crate::report::Warning;
 #[cfg(any(pictures, outlines))]
 use crate::report::WarningKind;
@@ -189,18 +191,27 @@ fn chapters(sections: &[Section]) -> Layout<'_> {
         parts: Vec::new(),
         marks: HashMap::new(),
     };
-    for (index, section) in sections.iter().enumerate() {
+    // Cleaning and cutting a section are the same work wherever it is, so
+    // all sections are done at once.
+    let pieces = parallel::map(sections, |section| {
+        let text = clean(&section.markdown);
+        if text.trim().is_empty() {
+            Vec::new()
+        } else {
+            split::split(text, split::CHAPTER_LIMIT)
+        }
+    });
+    for (index, (section, pieces)) in sections.iter().zip(pieces).enumerate() {
         layout
             .sections
             .entry(section.name.as_str())
             .or_insert(index);
-        let text = clean(&section.markdown);
-        if text.trim().is_empty() {
+        if pieces.is_empty() {
             layout.first_part.push(None);
             continue;
         }
         layout.first_part.push(Some(layout.parts.len()));
-        for text in split::split(text, split::CHAPTER_LIMIT) {
+        for text in pieces {
             let path = format!("ch{:04}.md", layout.parts.len() + 1);
             layout.parts.push(Part {
                 section: index,
@@ -308,23 +319,24 @@ pub(crate) fn assemble(
     let _ = options;
 
     let mut layout = chapters(&sections);
-    // The stand-ins are replaced when the metadata is applied.
+    // `mbook` names the headings, and a mark must not take such a name. A
+    // chapter is named on its own, in a book of its own, so that all of them
+    // are named at once; parsing is most of the work of adding a chapter.
+    let headings: Vec<Vec<Anchor>> = parallel::map(&layout.parts, |part| {
+        let mut alone = Book::new(meta::UNTITLED, meta::UNDETERMINED)?;
+        let chapter = alone.add_chapter(part.path.as_str(), part.text.as_str())?;
+        Ok(chapter.anchors().to_vec())
+    })
+    .into_iter()
+    .collect::<Result<_>>()?;
+    // The stand-ins are replaced when the metadata is applied. The text of a
+    // chapter is set once it is final, below.
     let mut book = Book::new(meta::UNTITLED, meta::UNDETERMINED)?;
-    let mut headings: Vec<Vec<Anchor>> = Vec::with_capacity(layout.parts.len());
     for part in &layout.parts {
-        // `mbook` names the headings; a mark must not take such a name.
-        let chapter = book.add_chapter(part.path.as_str(), part.text.as_str())?;
-        headings.push(chapter.anchors().to_vec());
+        book.add_chapter(part.path.as_str(), "")?;
     }
-    let trees: Vec<_> = layout
-        .parts
-        .iter()
-        .map(|part| rewrite::parse(&part.text))
-        .collect();
-    let scans: Vec<Scan> = trees
-        .iter()
-        .map(|tree| tree.as_ref().map(rewrite::scan).unwrap_or_default())
-        .collect();
+    let parsed = parallel::map(&layout.parts, |part| syntax::parse(&part.text));
+    let scans: Vec<Scan> = parallel::map(&parsed, rewrite::scan);
     // What is not written in any section but leads into one: the entries of
     // the contents and the landmarks.
     #[cfg_attr(
@@ -352,8 +364,8 @@ pub(crate) fn assemble(
     }
 
     // Every chapter gets its final text.
-    for (index, ((part, tree), scan)) in layout.parts.iter().zip(&trees).zip(&scans).enumerate() {
-        let Some(tree) = tree else { continue };
+    for (index, ((part, parsed), scan)) in layout.parts.iter().zip(&parsed).zip(&scans).enumerate()
+    {
         let section = part.section;
         let link = |destination: &str| layout.fate(section, destination);
         let mark = |name: &str| {
@@ -377,7 +389,7 @@ pub(crate) fn assemble(
             mark: &mark,
             warnings: &mut warnings,
         };
-        let text = rewrite::rewrite(&part.text, tree, scan, rules);
+        let text = rewrite::rewrite(&part.text, parsed, scan, rules);
         if let Some(chapter) = book.chapter_mut(&part.path) {
             chapter.set_text(text)?;
         }

@@ -17,6 +17,7 @@
 //! assembler replaces every picture by its alternative text.
 
 use crate::assemble::rewrite::{self, Fate, Rules};
+use crate::assemble::syntax;
 use crate::draft::{Draft, Section};
 use crate::encoding;
 use crate::error::Result;
@@ -102,23 +103,19 @@ pub(crate) fn read(source: &[u8], _options: &ConvertOptions) -> Result<Draft> {
                 None => Fate::Keep,
             }
         };
-        let markdown = match rewrite::parse(&marked) {
-            Some(tree) => {
-                let rules = Rules {
-                    location: &name,
-                    link: &link,
-                    // Pictures and marks are for the assembler to judge.
-                    picture: &mut |destination| {
-                        let name = percent_decode_str(destination).decode_utf8().ok()?;
-                        Some(name.into_owned())
-                    },
-                    mark: &|name| Some(name.to_owned()),
-                    warnings: &mut draft.warnings,
-                };
-                rewrite::rewrite(&marked, &tree, &rewrite::scan(&tree), rules)
-            }
-            None => marked,
+        let parsed = syntax::parse(&marked);
+        let rules = Rules {
+            location: &name,
+            link: &link,
+            // Pictures and marks are for the assembler to judge.
+            picture: &mut |destination| {
+                let name = percent_decode_str(destination).decode_utf8().ok()?;
+                Some(name.into_owned())
+            },
+            mark: &|name| Some(name.to_owned()),
+            warnings: &mut draft.warnings,
         };
+        let markdown = rewrite::rewrite(&marked, &parsed, &rewrite::scan(&parsed), rules);
         draft.sections.push(Section { name, markdown });
     }
     Ok(draft)

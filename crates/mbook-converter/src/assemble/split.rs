@@ -1,7 +1,6 @@
 //! Cutting a section that is too long for one chapter.
 
-use markdown::mdast::Node;
-use markdown::{ParseOptions, to_mdast};
+use super::syntax::{self, BlockKind, Span};
 use std::ops::Range;
 
 /// The size RFC 0001 asks a chapter to stay under.
@@ -24,24 +23,21 @@ pub(crate) fn split(text: String, limit: usize) -> Vec<String> {
     if text.len() <= limit {
         return vec![text];
     }
-    let Ok(root) = to_mdast(&text, &ParseOptions::gfm()) else {
-        return vec![text];
-    };
-    let blocks = root.children().map(Vec::as_slice).unwrap_or_default();
-    let starts: Vec<usize> = blocks.iter().map(start_of).collect();
+    let parsed = syntax::parse(&text);
+    let blocks = parsed.blocks.as_slice();
+    let starts: Vec<usize> = blocks.iter().map(|block| block.range.start).collect();
     // A block runs to the start of the next one, so that nothing between
     // two blocks is lost.
     let block_range = |index: usize| {
         let start = if index == 0 { 0 } else { starts[index] };
         start..starts.get(index + 1).copied().unwrap_or(text.len())
     };
-    let is_top_heading =
-        |index: usize| matches!(&blocks[index], Node::Heading(heading) if heading.depth == 1);
+    let is_top_heading = |index: usize| blocks[index].kind == BlockKind::Heading(1);
     // A definition shows nothing, so it never starts a chapter of its own.
     let is_definition = |index: usize| {
         matches!(
-            &blocks[index],
-            Node::Definition(_) | Node::FootnoteDefinition(_)
+            &blocks[index].kind,
+            BlockKind::Definition(_) | BlockKind::FootnoteDefinition(_)
         )
     };
 
@@ -66,17 +62,31 @@ pub(crate) fn split(text: String, limit: usize) -> Vec<String> {
     let definitions: Vec<(Kind, &str, Range<usize>)> = blocks
         .iter()
         .enumerate()
-        .filter_map(|(index, block)| match block {
-            Node::FootnoteDefinition(note) => {
-                Some((Kind::Footnote, note.identifier.as_str(), index))
+        .filter_map(|(index, block)| match &block.kind {
+            BlockKind::FootnoteDefinition(identifier) => {
+                Some((Kind::Footnote, identifier.as_str(), index))
             }
-            Node::Definition(link) => Some((Kind::Link, link.identifier.as_str(), index)),
+            BlockKind::Definition(identifier) => Some((Kind::Link, identifier.as_str(), index)),
             _ => None,
         })
         .map(|(kind, identifier, index)| (kind, identifier, block_range(index)))
         .collect();
-    let mut references = Vec::new();
-    collect_references(&root, &mut references);
+    let references: Vec<(usize, Kind, &str)> = parsed
+        .spans
+        .iter()
+        .filter_map(|span| match span {
+            Span::FootnoteReference { start, identifier } => {
+                Some((*start, Kind::Footnote, identifier.as_str()))
+            }
+            Span::LinkReference {
+                range, identifier, ..
+            }
+            | Span::ImageReference {
+                range, identifier, ..
+            } => Some((range.start, Kind::Link, identifier.as_str())),
+            _ => None,
+        })
+        .collect();
 
     pieces
         .iter()
@@ -98,27 +108,6 @@ pub(crate) fn split(text: String, limit: usize) -> Vec<String> {
             chapter
         })
         .collect()
-}
-
-/// Where a node starts in its text.
-fn start_of(node: &Node) -> usize {
-    node.position().map_or(0, |position| position.start.offset)
-}
-
-/// Finds every use of a footnote or of a link reference definition.
-fn collect_references<'a>(node: &'a Node, found: &mut Vec<(usize, Kind, &'a str)>) {
-    let reference = match node {
-        Node::FootnoteReference(footnote) => Some((Kind::Footnote, footnote.identifier.as_str())),
-        Node::LinkReference(link) => Some((Kind::Link, link.identifier.as_str())),
-        Node::ImageReference(image) => Some((Kind::Link, image.identifier.as_str())),
-        _ => None,
-    };
-    if let Some((kind, identifier)) = reference {
-        found.push((start_of(node), kind, identifier));
-    }
-    for child in node.children().map(Vec::as_slice).unwrap_or_default() {
-        collect_references(child, found);
-    }
 }
 
 #[cfg(test)]

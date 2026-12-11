@@ -287,9 +287,10 @@ that fits them. A drawing without a size is `FigureError::Raster`.
 
 - `default` enables every feature of the table.
 - The opt-in `rayon` feature encodes the pictures of a source on all cores
-  at once instead of one after another ([Pictures](conversion.md#pictures)).
-  The book is the same, byte for byte. Without a format that carries pictures
-  it does nothing.
+  at once instead of one after another ([Pictures](conversion.md#pictures)),
+  and reads the sections of every format on all cores
+  ([Work on all cores](conversion.md#work-on-all-cores)). The book is the
+  same, byte for byte.
 - A build must enable an import format or `export`; otherwise compilation fails
   with a message, as in `mbook`.
 - A feature enables only the dependencies its format needs. Shared mechanisms
@@ -297,9 +298,11 @@ that fits them. A drawing without a size is `FigureError::Raster`.
   and `html`, the picture codecs with every format that carries
   pictures. The build script of the crate tells the compiler which of these
   groups is in use, so that the list of formats in a group is written once.
-- `zip` and `markdown` are dependencies of every build: the first is needed
-  to tell the formats that are ZIP archives apart, the second reads every
-  chapter.
+- `zip`, `pulldown-cmark` and `markdown` are dependencies of every build:
+  the first is needed to tell the formats that are ZIP archives apart, the
+  other two read every chapter
+  ([Markdown](conversion.md#markdown)). `export` adds the HTML writer of
+  `pulldown-cmark`.
 - Every single-feature build must compile without warnings, including its
   documentation.
 - `mbook` is used with its `write` feature only.
