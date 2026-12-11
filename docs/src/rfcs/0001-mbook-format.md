@@ -44,7 +44,10 @@ compresses text and tables, and AVIF holds the pictures.
 - **A book is a fraction of the size.** An EPUB of 7.0 MB became an mbook
   file of 1.6 MB, more than four times smaller
   ([A converted book](#a-converted-book)). Most of that is AVIF; the text is
-  smaller as well, because Markdown carries less markup than XHTML.
+  smaller as well, because Markdown carries less markup than XHTML. Across
+  the 1,552 books of Standard Ebooks, text and a cover each, files are half
+  the size of their EPUB and text a quarter smaller
+  ([The Standard Ebooks catalogue](#the-standard-ebooks-catalogue)).
 - **A book is on screen before the eye notices.** A reader fetches the footer,
   the index and the first five frames, and can then show the title, the cover
   and the table of contents. For that book the tables were ready in 80 µs.
@@ -63,7 +66,7 @@ compresses text and tables, and AVIF holds the pictures.
 
 | Goal | How the design meets it |
 | --- | --- |
-| A small file | Pictures are AVIF; text and tables are OpenZL frames; columns have types, so numbers are stored as numbers. A 7.0 MB EPUB became 1.6 MB ([A converted book](#a-converted-book)). |
+| A small file | Pictures are AVIF; text and tables are OpenZL frames; columns have types, so numbers are stored as numbers. A 7.0 MB illustrated EPUB became 1.6 MB ([A converted book](#a-converted-book)); 301 books of Standard Ebooks went from 354.8 MB to 176.9 MB ([The Standard Ebooks catalogue](#the-standard-ebooks-catalogue)). |
 | Open a book without reading all of it | Footer, directory and five small frames are enough for title, cover and contents: 80 µs for a book of 167 contents entries. |
 | Decode only what is shown | One frame per picture, and per chapter, diagram and formula or per small block of them. |
 | Decoding that is never the slow part | Text decodes at more than 1 GB/s, tens of times faster than the same text is parsed as Markdown. Pictures are stored AVIF files, read without a second decompression. |
@@ -1356,3 +1359,62 @@ it opens in 117 µs, against 199 µs for its EPUB, and its text decodes at
 
 This is one book. The size of a converted book follows its pictures: a novel
 without any shrinks far less than an illustrated manual.
+
+### The Standard Ebooks catalogue
+
+Informative. Every book of [Standard Ebooks](https://standardebooks.org),
+1,552 in all, was packed as an EPUB from the sources the project keeps on
+GitHub (its `src/` folder in a ZIP at deflate level 9) and converted with
+`mbook-converter` 0.4.1 at its defaults: AVIF quality 80 and speed 6, text
+blocks of 256 KiB, mopenzl level 16, and vector drawings kept as SVG. The
+text of these EPUB files is that of the editions Standard Ebooks
+distributes; those carry compatibility files and a separate JPEG cover as
+well, so they are somewhat larger.
+
+Each file is divided into parts:
+
+| Part | EPUB | mbook |
+| --- | --- | --- |
+| Text | Deflated XHTML, CSS, OPF and NCX | Text blocks, metadata, navigation and index, measured by converting the book with every picture replaced by a 1×1 placeholder |
+| Vector pictures | Deflated SVG without a raster inside | The whole file less the AVIF files and the text |
+| Pictures | JPEG, PNG and SVG that wraps a raster, as every cover of Standard Ebooks does | AVIF |
+| Other | ZIP headers and other files | None: counted with the text |
+
+Vector pictures share text blocks with chapters ([Text blocks](#text-blocks)),
+so their size in mbook is a difference and includes the slack of block
+boundaries; it is positive for every book.
+
+The text was measured on the whole catalogue. Encoding the covers as AVIF is
+slow, so whole files were measured on a random sample of 301 books. MB are
+10⁶ bytes.
+
+| Part | EPUB | mbook | Change |
+| --- | ---: | ---: | ---: |
+| Text, all 1,552 books | 406.7 MB | 302.5 MB | −26% |
+| Text, the sample of 301 books | 85.0 MB | 63.4 MB | −25% |
+| Vector pictures, 777 drawings | 50.1 MB | 39.7 MB | −21% |
+| Pictures, 326 AVIF files | 217.7 MB | 73.9 MB | −66% |
+| Other | 2.0 MB | none | |
+| **Whole files, the sample of 301 books** | **354.8 MB** | **176.9 MB** | **−50%** |
+
+An mbook file is between 13% and 79% of the size of its EPUB, 49% at the
+median, and no book grew; the median book went from 959 KB to 409 KB. Over
+the whole catalogue the text of a book is 73% of its EPUB text at the median.
+
+| Book | EPUB | mbook | Ratio |
+| --- | ---: | ---: | ---: |
+| *Poetry*, Maria White Lowell: a short book of poems, nearly all of its EPUB the cover | 1,115,085 B | 146,614 B | 13% |
+| *Through the Looking-Glass*, illustrated by John Tenniel: 24.2 MB of vector drawings became 19.4 MB | 24,878,579 B | 19,532,721 B | 79% |
+| *Personal Memoirs of U. S. Grant*: 18.1 MB of vector maps became 14.4 MB | 19,116,297 B | 15,034,890 B | 79% |
+
+The books of Standard Ebooks are text and a cover, so their files halve
+rather than shrink fourfold as the illustrated manual of
+[A converted book](#a-converted-book) did. Vector drawings shrink least: the
+traced paths of illustrations and maps compress worse than prose.
+
+The sizes of each book, in bytes, are in
+[standard-ebooks.tsv](measurements/standard-ebooks.tsv), with the columns
+`book`, `epub_text`, `mbook_text`, `epub_svg`, `mbook_svg`,
+`epub_pictures`, `mbook_pictures`, `epub_other`, `epub_total`,
+`mbook_total`, `n_vector_svg` and `n_avif`. For the 1,251 books outside the
+sample only `epub_text` and `mbook_text` are filled.

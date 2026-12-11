@@ -15,7 +15,9 @@ files: Markdown chapters and AVIF or SVG pictures in one indexed container.
 - **A quarter of the size.** A 7.0 MB EPUB of an illustrated manual became
   a 1.6 MB mbook file at the default settings, in three seconds. Pictures
   are encoded as AVIF, which is lossy at the default quality of 80.
-  [How it was measured][measured].
+  [How it was measured][measured]. Books that are mostly text halve: 301
+  books of Standard Ebooks went from 354.8 MB to 176.9 MB, and none grew
+  ([the catalogue][catalogue]).
 - **Nothing is lost silently.** Whatever a book cannot keep is reported as
   a `Warning`, and a converted book is checked before a byte is written.
 
@@ -304,3 +306,4 @@ at your option.
 [status]: https://m-compressors.github.io/mbook/mbook-converter/conversion.html#what-is-implemented
 [design]: https://m-compressors.github.io/mbook/mbook-converter/design.html
 [measured]: https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#a-converted-book
+[catalogue]: https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#the-standard-ebooks-catalogue

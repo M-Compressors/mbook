@@ -10,6 +10,9 @@ illustrated EPUB of 7.0 MB became an mbook file of 1.6 MB that opens in
 80 µs and decodes its text at more than a gigabyte per second. The
 conditions are in
 [RFC 0001, A converted book](rfcs/0001-mbook-format.md#a-converted-book).
+A book that is mostly text shrinks less: across the 1,552 books of Standard
+Ebooks, files are half the size of their EPUB
+([RFC 0001, The Standard Ebooks catalogue](rfcs/0001-mbook-format.md#the-standard-ebooks-catalogue)).
 
 This site holds the specification of the format and the documentation of
 the three crates built on it.

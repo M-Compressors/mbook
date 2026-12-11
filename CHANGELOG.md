@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Documentation
+
+- RFC 0001 gains the informative section "The Standard Ebooks catalogue":
+  the sizes of all 1,552 books of Standard Ebooks as EPUB and as mbook,
+  divided into text, vector pictures and pictures, with the size of every
+  book in `measurements/standard-ebooks.tsv` on the site. Text is 26%
+  smaller, and whole files of a sample of 301 books half the size. The
+  `README.md` of the repository and of `mbook-converter` quote it.
+
 ### Fixed
 
 - `mbook-ui`: turning to a page that starts inside a table, a list or code

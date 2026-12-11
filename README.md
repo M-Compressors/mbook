@@ -36,7 +36,7 @@
 | :---: | :---: | :---: | :---: |
 | A 7.0 MB EPUB became a 1.6 MB mbook file | Title, contents and the list of every resource | Text decoding; a long chapter takes 0.1 ms | EPUB, FB2, PDF, DOCX, CBZ, HTML, Markdown, text |
 
-<p align="center"><sub>One book, one machine: <a href="https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#a-converted-book">how it was measured</a>.</sub></p>
+<p align="center"><sub>One illustrated book, one machine: <a href="https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#a-converted-book">how it was measured</a>. Books that are mostly text halve: <a href="https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#the-standard-ebooks-catalogue">the Standard Ebooks catalogue</a>.</sub></p>
 
 ## Start here
 
@@ -60,8 +60,8 @@ a web engine nor an XML parser to show.
 ### For the people who read
 
 - **Small.** Pictures are AVIF and text is compressed by OpenZL, so a book
-  needs no second packing step. Your library takes a quarter of the disk and
-  of the download.
+  needs no second packing step. An illustrated book takes a quarter of the
+  disk and of the download, a library of novels about half.
 - **Instant.** Opening a book reads a footer, a directory and five small
   tables: 80 µs until the title and a contents of 167 entries are ready. A
   library screen never unpacks a book to show its shelf.
@@ -116,6 +116,22 @@ A technical book of 11 chapters and 45 pictures, converted at the defaults
 of `mbook-converter` on an Apple M5 Pro. The pictures shrink because AVIF at
 quality 80 is lossy; a book without pictures shrinks far less. The full
 table and the conditions are in [RFC 0001][measured].
+
+**Across a whole catalogue.** All 1,552 books of [Standard Ebooks], public
+domain classics with a cover each, built as EPUB from their sources and
+converted at the same defaults:
+
+| | EPUB | mbook | Change |
+| --- | ---: | ---: | ---: |
+| Text, all 1,552 books | 406.7 MB | 302.5 MB | −26% |
+| Whole files, a sample of 301 books | 354.8 MB | **176.9 MB** | **−50%** |
+| Pictures in the sample, mostly covers | 217.7 MB | 73.9 MB | −66% |
+| Vector drawings in the sample, 777 SVG | 50.1 MB | 39.7 MB | −21% |
+
+Every book got smaller: from 13% of its EPUB for a short book of poems that
+is nearly all cover, to 79% for books whose weight is vector maps and
+drawings; 49% at the median. The method and the size of every book are in
+[RFC 0001][catalogue].
 
 ## The application
 
@@ -329,6 +345,8 @@ conditions.
 [format]: https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html
 [adr]: https://m-compressors.github.io/mbook/rfcs/adr/overview.html
 [measured]: https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#a-converted-book
+[catalogue]: https://m-compressors.github.io/mbook/rfcs/0001-mbook-format.html#the-standard-ebooks-catalogue
+[Standard Ebooks]: https://standardebooks.org
 [lib]: https://m-compressors.github.io/mbook/mbook/index.html
 [lib-guide]: https://m-compressors.github.io/mbook/mbook/guide.html
 [lib-api]: https://m-compressors.github.io/mbook/mbook/api.html
