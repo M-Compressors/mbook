@@ -103,12 +103,14 @@ beside the content.
 
 ```sh
 cargo test -p mbook-ui --locked
-cargo test -p mbook-ui --features visual --test visual --locked
+cargo test -p mbook-ui --features visual --test visual --profile screens --locked
 ```
 
 The second command renders every screen into `target/visual/` for a person
 to look at; with `MBOOK_VISUAL_LANGUAGE=ru` it renders them in Russian into
-`target/visual/ru/`. The renderer exists on macOS only.
+`target/visual/ru/`. The renderer exists on macOS only. The profile
+`screens` of the workspace optimises the dependencies, which makes the run
+about five times faster; the test also runs in the `test` profile.
 
 ## Status
 

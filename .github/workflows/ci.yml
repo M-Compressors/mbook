@@ -70,6 +70,9 @@ jobs:
       # Keep backtrace line numbers while limiting the size of GPUI test
       # binaries on the ARM runner.
       CARGO_PROFILE_TEST_DEBUG: ${{ matrix.os == 'ubuntu-24.04-arm' && 'line-tables-only' || 'full' }}
+      # The screens are drawn by the job `visual`, with optimised
+      # dependencies; here the test is built and passes at once.
+      MBOOK_VISUAL_SKIP: 1
     strategy:
       fail-fast: false
       matrix:
@@ -95,6 +98,18 @@ jobs:
           for features in epub fb2 pdf cbz docx html md txt export epub,rayon pdf,rayon; do
             cargo test -p mbook-converter --no-default-features --features "$features" --locked
           done
+
+  # Draws every screen of mbook-ui. The renderer exists on macOS only. The
+  # profile `screens` optimises the dependencies: in a debug build encoding
+  # the PNG files and drawing the frames take five times as long.
+  visual:
+    name: visual test on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mbook-ui --features visual --test visual --profile screens --locked
 
   msrv:
     name: MSRV (1.89)

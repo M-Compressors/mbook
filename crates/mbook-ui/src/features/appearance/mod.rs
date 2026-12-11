@@ -9,4 +9,6 @@
 mod model;
 mod theme;
 
+#[cfg(feature = "visual")]
+pub(crate) use model::FontFamilies;
 pub(crate) use model::{Appearance, SystemLanguage};

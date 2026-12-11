@@ -7,7 +7,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, Global, Pixels, SharedString, Task,
-    WeakEntity, Window, WindowAppearance, px,
+    TextSystem, WeakEntity, Window, WindowAppearance, px,
 };
 
 use super::theme;
@@ -105,10 +105,34 @@ impl SystemLanguage {
 
 impl Global for AppearanceHandle {}
 
+/// The families of fonts the device has, sorted and without repeats.
+///
+/// Set as a global, it is what every [`Appearance`] made after offers, and
+/// the fonts are not listed again. The visual test sets it: it opens the
+/// application once for every picture, and listing the fonts of the system
+/// is the slowest part of opening it. The application lists them on the
+/// background, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FontFamilies(Vec<String>);
+
+impl Global for FontFamilies {}
+
+impl FontFamilies {
+    /// Lists the families `text_system` knows: those of the system and those
+    /// registered with it. This blocks while the system lists its fonts.
+    pub(crate) fn of(text_system: &TextSystem) -> Self {
+        let mut families = text_system.all_font_names();
+        families.sort_unstable();
+        families.dedup();
+        Self(families)
+    }
+}
+
 impl Appearance {
     /// Starts reading the settings and the font families on the background.
     /// Until the settings arrive they are the defaults; ask
-    /// [`Self::is_loaded`].
+    /// [`Self::is_loaded`]. The families of a [`FontFamilies`] global are
+    /// taken at once instead of being read.
     pub(crate) fn new(cx: &mut Context<'_, Self>) -> Self {
         let catalogue = Store::global(cx).catalogue.clone();
         let load = cx.spawn(async move |this, cx| {
@@ -118,19 +142,22 @@ impl Appearance {
             this.update(cx, |this, cx| this.loaded(loaded, cx)).ok();
         });
 
-        let text_system = cx.text_system().clone();
-        let fonts = cx.spawn(async move |this, cx| {
-            let mut families = cx
-                .background_spawn(async move { text_system.all_font_names() })
-                .await;
-            families.sort_unstable();
-            families.dedup();
-            this.update(cx, |this, cx| {
-                this.families = Some(families);
-                cx.notify();
+        let known = cx.try_global::<FontFamilies>().map(|known| known.0.clone());
+        let fonts = if known.is_some() {
+            Task::ready(())
+        } else {
+            let text_system = cx.text_system().clone();
+            cx.spawn(async move |this, cx| {
+                let FontFamilies(families) = cx
+                    .background_spawn(async move { FontFamilies::of(&text_system) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.families = Some(families);
+                    cx.notify();
+                })
+                .ok();
             })
-            .ok();
-        });
+        };
 
         let (writes, queue) = unbounded();
         let applying = cx.spawn(async move |this, cx| write_all(queue, this, cx).await);
@@ -143,7 +170,7 @@ impl Appearance {
             error: None,
             system: cx.window_appearance(),
             class: SizeClass::Expanded,
-            families: None,
+            families: known,
             projected_dark: None,
             system_language: system_language
                 .map_or_else(Language::default, |system| system.language),

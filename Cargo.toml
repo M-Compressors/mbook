@@ -65,6 +65,18 @@ lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
 
+# The visual test of mbook-ui, which CI runs with `--profile screens`: the
+# code of the workspace as in a test build, its dependencies optimised.
+# Encoding the PNG files and drawing the frames in GPUI take five times as
+# long in a debug build (mbook-ui docs, "Status"). Another name than
+# `visual`, whose folder in `target/` holds the pictures.
+[profile.screens]
+inherits = "test"
+debug = "line-tables-only"
+
+[profile.screens.package."*"]
+opt-level = 2
+
 [profile.pre-release]
 inherits = "release"
 lto = "off"

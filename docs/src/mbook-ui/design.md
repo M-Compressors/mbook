@@ -266,6 +266,7 @@ Ruled out:
 | What the viewer shows of a picture | The picture decoded again at its own size, up to 16,000,000 pixels | The bitmap fitted to the column, scaled up | The point of the viewer is to see more than the column shows. |
 | Where the viewer lives | In the reader page | In `widgets` | Only the reader opens it; a part of a screen moves to `widgets` when a second page needs it. |
 | How often a figure is drawn for the viewer | At densities that are powers of two | At every zoom; once at the largest zoom | Every step would rasterise and keep a new image; one large raster costs memory at every zoom and blurs when reduced far. |
+| Speed of the visual test in CI | A job of its own on macOS that builds the test with the profile `screens` of the workspace, whose dependencies are optimised (opt-level 2); every application it opens is given the font families the first one listed | Optimising the dependencies of every debug build; dividing the pictures among several macOS runners | In a debug build the 188 pictures took 222 s on an Apple M5 Pro and 45 minutes on a macOS runner: half of it went to encoding PNG files, most of the rest to drawing frames in GPUI and to listing the fonts of the system once per picture. The profile brings the run to 35 s there. Every debug build optimising its dependencies would slow the first build of every contributor; more runners would spend more macOS minutes on the same work. |
 
 ## Prior art
 

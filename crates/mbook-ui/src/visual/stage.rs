@@ -2,7 +2,7 @@
 //! take a picture of it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use super::world::World;
 use crate::app::{Root, Shell, bind_keys};
 use crate::entities::catalogue::{Catalogue, Settings};
 use crate::error::{Error, Result};
+use crate::features::appearance::FontFamilies;
 use crate::shared::assets::{Assets, register_fonts};
 use crate::shared::compute;
 use crate::shared::model::BookKey;
@@ -68,6 +69,11 @@ fn missing(what: &str) -> Error {
     Error::Render(format!("there is no {what} on the screen"))
 }
 
+/// The families of fonts, listed by the first context and given to every
+/// later one: the fonts do not change while the pictures are drawn, and
+/// listing them is the slowest part of opening the application.
+static FAMILIES: OnceLock<FontFamilies> = OnceLock::new();
+
 /// The application's context: platform text system, assets, a renderer.
 fn context() -> HeadlessAppContext {
     let mut cx = HeadlessAppContext::with_platform(
@@ -81,6 +87,8 @@ fn context() -> HeadlessAppContext {
         gpui_kit::init(cx);
         register_fonts(cx);
         bind_keys(cx);
+        let families = FAMILIES.get_or_init(|| FontFamilies::of(cx.text_system()));
+        cx.set_global(families.clone());
     });
     cx
 }

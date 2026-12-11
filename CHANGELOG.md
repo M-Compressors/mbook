@@ -52,6 +52,12 @@
 
 ### Changed
 
+- CI draws the screens of `mbook-ui` in a job of its own on macOS, with the
+  new profile `screens` of the workspace, which optimises the dependencies:
+  the visual test took 45 minutes on a macOS runner, and on an Apple M5 Pro
+  takes 35 s instead of 222 s. The other test
+  jobs skip it with `MBOOK_VISUAL_SKIP`. The visual test lists the fonts
+  of the system once instead of once per picture.
 - A conversion is about six times faster on text: an EPUB with 1.46 MB of
   HTML took 420 ms and takes 72 ms with the `rayon` feature, 131 ms without
   it, and the files are the same, byte for byte. The converter reads chapters with

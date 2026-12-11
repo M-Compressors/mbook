@@ -69,11 +69,20 @@ asks:
 - Every layout is drawn at 390, 800 and 1280 px of width. With the Cargo
   feature `visual`, `cargo test -p mbook-ui --features visual --test visual`
   renders every screen without a window, in these widths and in a light
-  and a dark page tone, into `target/visual/`: 160 pictures for a person to
+  and a dark page tone, into `target/visual/`: 188 pictures for a person to
   look at. With `MBOOK_VISUAL_LANGUAGE=ru` it draws them in Russian, into
   `target/visual/ru/`; the scenes reach their controls by the keys of their
   names, so every one is drawn in either language. The renderer exists on
-  macOS; elsewhere the test says so and passes.
+  macOS; elsewhere the test says so and passes. With `MBOOK_VISUAL_SKIP=1`
+  it draws nothing and passes.
+- CI draws the pictures in a job of its own on macOS, with
+  `--profile screens`: the profile of the workspace that optimises the
+  dependencies and leaves the code of the workspace as in a test build. In
+  a debug build, encoding the PNG files and drawing the frames make the run
+  five times as long: 222 s against 35 s on an Apple M5 Pro, and 45 minutes
+  on a macOS runner. The other test jobs set `MBOOK_VISUAL_SKIP`. The
+  application that each picture opens is given the font families the
+  first one listed, instead of listing the fonts of the system again.
 - Accessibility is tested, not reviewed:
   - a unit test computes the contrast of every pair of tokens that
     [Accessibility](appearance.md#accessibility) puts together;

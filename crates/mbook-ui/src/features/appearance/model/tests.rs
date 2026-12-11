@@ -402,6 +402,20 @@ fn the_families_are_offered_sorted_and_without_repeats(cx: &mut TestAppContext) 
     assert_eq!(families, expected);
 }
 
+#[gpui_kit::test]
+fn known_families_are_offered_at_once_and_kept(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let known = vec!["Alpha".to_owned(), "Zeta".to_owned()];
+    cx.update(|cx| cx.set_global(FontFamilies(known.clone())));
+    let appearance = appearance(cx, &fixture);
+    let families = |cx: &TestAppContext| {
+        appearance.read_with(cx, |appearance, _| appearance.families().to_vec())
+    };
+    assert_eq!(families(cx), known);
+    cx.run_until_parked();
+    assert_eq!(families(cx), known);
+}
+
 /// The contrast of two Kit colours, by the formula of WCAG 2.
 fn contrast(a: Hsla, b: Hsla) -> f32 {
     let rgb = |colour: Hsla| {
