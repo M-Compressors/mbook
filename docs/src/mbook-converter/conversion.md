@@ -192,7 +192,12 @@ to the line.
   styles resolved into attributes, `use` elements expanded, text drawn as
   outlines with the fonts of the system, and nothing of what RFC 0001 asks
   a writer to leave out: no `script`, `foreignObject`, animation, event
-  attributes or references outside the document. Its size is the size the
+  attributes or references outside the document. The data of every path is
+  then written again with relative coordinates in the shortest notation of
+  SVG. Each point is rounded to the largest power of ten that is at most a
+  200,000th of the largest coordinate of its path, and its offset is taken
+  from the rounded point before it, so a point moves by at most a 400,000th
+  of that coordinate and errors do not add up along the path. Its size is the size the
   document declares, in CSS pixels, rounded up to whole pixels; the root gets
   a `viewBox` of that size, so that it scales. A document that still has a
   raster `image` after that is drawn as AVIF instead.

@@ -230,7 +230,8 @@ source ─▶ detect ─▶ front end ─▶ draft ─▶ assembler ─▶ Book 
 - **Pictures.** JPEG, PNG, GIF, WebP and BMP are encoded as AVIF; AVIF
   pictures are kept as they are. An SVG picture of EPUB or HTML stays a
   vector picture, written back by `usvg` as a static drawing: no scripts,
-  no animation, no references outside it, text as outlines. One that holds
+  no animation, no references outside it, text as outlines, paths with
+  relative coordinates. One that holds
   a raster picture, or the cover, is drawn at the size it declares and
   encoded as AVIF; so is every SVG picture with `pictures.vectors` off. A picture is stored once,
   however often it is used, and nothing is fetched from a network or read

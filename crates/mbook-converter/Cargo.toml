@@ -16,12 +16,12 @@ build = "build.rs"
 default = ["epub", "fb2", "pdf", "cbz", "docx", "html", "md", "txt"]
 # One feature per import format.
 # SVG pictures of EPUB and HTML are drawn with `resvg`.
-epub = ["dep:rbook", "dep:htmd", "dep:image", "dep:resvg"]
+epub = ["dep:rbook", "dep:htmd", "dep:image", "dep:resvg", "dep:svgtypes"]
 fb2 = ["dep:quick-xml", "dep:base64", "dep:image"]
 pdf = ["dep:unpdf", "dep:image"]
 cbz = ["dep:quick-xml", "dep:alphanumeric-sort", "dep:image"]
 docx = ["dep:undoc", "dep:image"]
-html = ["dep:htmd", "dep:base64", "dep:encoding_rs", "dep:chardetng", "dep:image", "dep:resvg"]
+html = ["dep:htmd", "dep:base64", "dep:encoding_rs", "dep:chardetng", "dep:image", "dep:resvg", "dep:svgtypes"]
 # One Markdown document. `markdown` itself is always a dependency: the
 # assembler reads every chapter with it.
 md = ["dep:github-slugger", "dep:encoding_rs", "dep:chardetng"]
@@ -119,6 +119,9 @@ serde_json = { version = "1", optional = true }
 # formula for the writers, with the system fonts for text. `raster-images`
 # draws a PNG, JPEG, GIF or WebP picture written into an SVG document.
 resvg = { workspace = true, optional = true, features = ["raster-images"] }
+# Reads the path data `usvg` writes, to write it again with relative
+# coordinates; the version `usvg` itself depends on.
+svgtypes = { version = "0.16", optional = true }
 
 [dev-dependencies]
 # Tests read the converted books back.

@@ -17,6 +17,9 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
+#[cfg(svg_pictures)]
+mod path_data;
+
 /// What an SVG document may draw from outside itself: a PNG, JPEG, GIF or
 /// WebP picture written into it as a `data:` address, whose header declares
 /// at most `max_pixels`. A file named by its path is not read, and an SVG
@@ -123,8 +126,9 @@ pub(crate) fn draw(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
 /// embedded HTML, animation, event attributes and references outside the
 /// document are left out, styles and `use` elements resolved, and text drawn
 /// as outlines with the fonts of the system, so that a reader shows it as it
-/// was meant without those fonts. The root gets a `viewBox` of its size, so
-/// that it scales.
+/// was meant without those fonts. The data of its paths is written again
+/// with relative coordinates, rounded to suit each path ([`path_data`]).
+/// The root gets a `viewBox` of its size, so that it scales.
 ///
 /// `None` when it cannot be read, or when it holds a raster picture, which a
 /// vector picture may not: such a document is drawn as AVIF instead.
@@ -147,6 +151,7 @@ pub(crate) fn vector(bytes: &[u8], max_pixels: u64) -> Option<(String, mbook::Si
         width: pixels.width(),
         height: pixels.height(),
     };
+    let written = path_data::compact(&written);
     Some((written.replacen("<svg ", &view_box, 1), size))
 }
 

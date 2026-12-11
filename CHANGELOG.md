@@ -18,6 +18,16 @@
 
 ### Fixed
 
+- `mbook-converter`: a vector picture is no longer larger than its source.
+  `usvg` writes the points of a path as absolute coordinates with the noise
+  of `f32` (`985.80994`), and 775 vector pictures of 300 books of Standard
+  Ebooks came out 47% larger than their sources, compressed; with
+  *Through the Looking-Glass* the book was 35.8 MB against an EPUB of
+  24.9 MB. The data of every path is now written again with relative
+  coordinates, rounded to a 200,000th of the largest coordinate of the path
+  without adding up errors: the illustrations of that book are 17% smaller
+  than their sources, compressed, and look the same. `mbook-converter`
+  depends on `svgtypes`, which `usvg` already uses.
 - `mbook-ui` on Android no longer panics at start. GPUI Kit 0.13 resolves a
   monospace family as it starts, and GPUI panics when no family of its
   fallback list is installed; on Android only the bundled Noto Sans is one,

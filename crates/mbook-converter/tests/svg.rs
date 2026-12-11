@@ -54,6 +54,21 @@ fn a_drawing_is_kept_as_a_static_vector_picture_of_its_size() -> Outcome {
 }
 
 #[test]
+fn the_paths_of_a_drawing_are_written_with_relative_coordinates() -> Outcome {
+    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 985 1487">
+  <path d="M0 743.55v743.73h985.81v-1487.48h-985.81zM7.31 4.76l6.24 7.98"/>
+</svg>"#;
+    let Some(StoredPicture::Svg { svg, .. }) = stored(source, PictureOptions::default()) else {
+        return Err("a drawing without a raster picture stays a vector picture".into());
+    };
+    assert!(
+        svg.contains(" d=\"m0 743.55v743.73h985.81v-1487.48h-985.81zm7.31-738.79 6.24 7.98\""),
+        "{svg}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_drawing_that_holds_a_raster_picture_is_drawn_as_avif() -> Outcome {
     let picture = stored(&with_raster_picture()?, PictureOptions::default());
     let Some(StoredPicture::Avif(avif)) = picture else {
