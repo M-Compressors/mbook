@@ -21,4 +21,7 @@ pub(crate) use cache::PictureCache;
 pub(crate) use decode::{cover_thumbnail, decode_avif};
 pub(crate) use encode::{EncodeOptions, encode_avif, picture_file_extensions};
 pub(crate) use error::PictureError;
-pub(crate) use svg::{decode_fitted, decode_picture, is_svg};
+// Only the agents decode a picture at its own size, and Android has none.
+#[cfg(not(target_os = "android"))]
+pub(crate) use svg::decode_picture;
+pub(crate) use svg::{decode_fitted, is_svg};

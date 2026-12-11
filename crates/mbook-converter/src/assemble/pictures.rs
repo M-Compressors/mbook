@@ -253,7 +253,7 @@ mod tests {
     use crate::options::ConvertOptions;
     use crate::picture;
     use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
-    use mbook::{Book, PictureFormat};
+    use mbook::Book;
     use std::io::Cursor;
 
     /// A PNG file of one colour.
@@ -410,12 +410,14 @@ mod tests {
     }
 
     /// An SVG document that stays a drawing.
+    #[cfg(svg_pictures)]
     fn drawing() -> Vec<u8> {
         b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 6\">\
           <rect width=\"8\" height=\"6\"/></svg>"
             .to_vec()
     }
 
+    #[cfg(svg_pictures)]
     #[test]
     fn a_drawing_gets_an_svg_path_and_a_cover_is_drawn_as_avif() {
         let pictures = sources(&[("a.svg", drawing()), ("c.svg", drawing().repeat(1))]);
@@ -426,13 +428,14 @@ mod tests {
         assert!(store.store_cover(&mut book, "c.svg"));
         assert_eq!(book.meta().cover(), Some("img/cover.avif"));
         let formats: Vec<_> = book.pictures().iter().map(mbook::Picture::format).collect();
-        assert_eq!(formats, [PictureFormat::Avif]);
+        assert_eq!(formats, [mbook::PictureFormat::Avif]);
         assert_eq!(
             store.path(&mut book, "a.svg").as_deref(),
             Some("img/cover.avif")
         );
     }
 
+    #[cfg(svg_pictures)]
     #[test]
     fn a_drawing_shown_by_a_chapter_keeps_its_format() {
         let pictures = sources(&[("a.svg", drawing()), ("b.png", png(1))]);

@@ -39,6 +39,7 @@ pub(crate) fn is_svg(bytes: &[u8]) -> bool {
 ///
 /// The errors of [`decode_avif`], and [`PictureError::Undecodable`] for an
 /// SVG document that cannot be read or has no size.
+#[cfg(any(test, not(target_os = "android")))]
 pub(crate) fn decode_picture(bytes: &[u8], max_pixels: u64) -> Result<Bitmap, PictureError> {
     if !is_svg(bytes) {
         return decode_avif(bytes, max_pixels);
