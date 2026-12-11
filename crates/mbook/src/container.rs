@@ -172,8 +172,14 @@ mod write {
         /// A chapter, a diagram or a formula, compressed with the default
         /// graph.
         pub(crate) fn text(&mut self, text: &str) -> Result<()> {
+            self.compressed(text.as_bytes())
+        }
+
+        /// One serial output compressed with the default graph: text, or an
+        /// SVG document.
+        pub(crate) fn compressed(&mut self, bytes: &[u8]) -> Result<()> {
             self.inner
-                .resource(FramedResource::from(text.as_bytes()))
+                .resource(FramedResource::from(bytes))
                 .map_err(error)
         }
 

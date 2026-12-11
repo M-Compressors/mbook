@@ -18,6 +18,7 @@
   - [ADR-0010: Landmarks are a table of their own, present only when a book has them](rfcs/adr/0010-landmarks.md)
   - [ADR-0011: Diagrams and formulas are resources of their own kinds](rfcs/adr/0011-diagrams-and-formulas.md)
   - [ADR-0012: Consecutive text resources may share one frame](rfcs/adr/0012-text-blocks.md)
+  - [ADR-0013: Vector pictures are SVG documents of their own kind](rfcs/adr/0013-vector-pictures.md)
 
 # Libraries
 

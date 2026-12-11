@@ -33,8 +33,9 @@ pub struct ConvertOptions {
     pub write: WriteOptions,
 }
 
-/// How pictures are encoded as AVIF. A value outside its range is brought
-/// into the range.
+/// How pictures are stored: raster pictures are encoded as AVIF, and an SVG
+/// document is kept as a vector picture. A value outside its range is
+/// brought into the range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PictureOptions {
@@ -42,6 +43,11 @@ pub struct PictureOptions {
     pub quality: u8,
     /// Speed from 1, the smallest file, to 10, the fastest. The default is 6.
     pub speed: u8,
+    /// Keeps an SVG document of the source as a vector picture, an SVG
+    /// drawing of the book, when it draws without raster pictures. `false`
+    /// draws every SVG document as AVIF, for readers made before format 1.0
+    /// had vector pictures. The default is `true`. A cover is always AVIF.
+    pub vectors: bool,
 }
 
 impl Default for PictureOptions {
@@ -49,6 +55,7 @@ impl Default for PictureOptions {
         Self {
             quality: 80,
             speed: 6,
+            vectors: true,
         }
     }
 }
@@ -86,7 +93,14 @@ mod tests {
     fn the_defaults_match_the_converter_rfc() {
         let options = ConvertOptions::default();
         assert_eq!(options.format, None);
-        assert_eq!((options.pictures.quality, options.pictures.speed), (80, 6));
+        assert_eq!(
+            (
+                options.pictures.quality,
+                options.pictures.speed,
+                options.pictures.vectors
+            ),
+            (80, 6, true)
+        );
         assert_eq!(
             (
                 options.limits.max_source_bytes,
@@ -107,7 +121,8 @@ mod tests {
             (
                 PictureOptions {
                     quality: 60,
-                    speed: 6
+                    speed: 6,
+                    vectors: true,
                 },
                 1
             )

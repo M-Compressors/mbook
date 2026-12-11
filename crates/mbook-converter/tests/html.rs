@@ -4,7 +4,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use image::{ImageFormat, Rgba, RgbaImage};
-use mbook_converter::mbook::{Book, BookReader, Chapter};
+use mbook_converter::mbook::{Book, BookReader, Chapter, PictureFormat};
 use mbook_converter::{ConvertOptions, Converted, Converter, Error, Format, WarningKind};
 use std::io::Cursor;
 
@@ -310,26 +310,54 @@ fn a_picture_that_is_not_a_data_address_is_dropped_and_keeps_its_alternative_tex
     Ok(())
 }
 
-#[test]
-fn an_svg_picture_is_drawn_at_its_size() -> Outcome {
+/// An HTML page that shows an SVG document of 24 by 12 pixels as a
+/// picture written into its address.
+fn page_with_svg() -> String {
     let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"12\">\
         <circle cx=\"6\" cy=\"6\" r=\"5\"/></svg>";
     let address = format!(
         "data:image/svg+xml,{}",
         svg.replace('"', "%22").replace('#', "%23")
     );
-    let converted = convert(&page(&format!(
-        "<p><img src=\"{address}\" alt=\"Dot\"></p>"
-    )))?;
-    let sizes: Vec<_> = converted
+    page(&format!("<p><img src=\"{address}\" alt=\"Dot\"></p>"))
+}
+
+/// The format and the size of every picture of a converted book.
+fn formats(converted: &Converted) -> Vec<(PictureFormat, (u32, u32))> {
+    converted
         .book
         .pictures()
         .iter()
-        .map(|picture| (picture.size().width, picture.size().height))
-        .collect();
-    assert_eq!(sizes, [(24, 12)]);
-    assert_eq!(only_text(&converted)?, "![Dot](img/0001.avif)\n");
+        .map(|picture| {
+            let size = picture.size();
+            (picture.format(), (size.width, size.height))
+        })
+        .collect()
+}
+
+#[test]
+fn an_svg_picture_is_kept_as_a_drawing_of_its_size() -> Outcome {
+    let converted = convert(&page_with_svg())?;
+    assert_eq!(formats(&converted), [(PictureFormat::Svg, (24, 12))]);
+    assert_eq!(only_text(&converted)?, "![Dot](img/0001.svg)\n");
     assert_eq!(converted.report.warnings, []);
+    let drawing = converted.book.pictures().first().map(|p| p.data().to_vec());
+    let drawing = String::from_utf8(drawing.unwrap_or_default())?;
+    assert!(
+        drawing.starts_with("<svg viewBox=\"0 0 24 12\" "),
+        "{drawing}"
+    );
+    Ok(())
+}
+
+#[test]
+fn without_vectors_an_svg_picture_is_drawn_at_its_size() -> Outcome {
+    let mut options = ConvertOptions::default();
+    options.format = Some(Format::Html);
+    options.pictures.vectors = false;
+    let converted = Converter::with_options(options).load_slice(page_with_svg().as_bytes())?;
+    assert_eq!(formats(&converted), [(PictureFormat::Avif, (24, 12))]);
+    assert_eq!(only_text(&converted)?, "![Dot](img/0001.avif)\n");
     Ok(())
 }
 

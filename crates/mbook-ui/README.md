@@ -9,7 +9,7 @@ files: a library of books, a reader and an editor, built with GPUI Kit.
   formats back.
 - **No waiting.** A book opens from five small tables and each chapter is
   decoded on its own, off the main thread.
-- **No web engine inside.** Chapters are Markdown, pictures are AVIF,
+- **No web engine inside.** Chapters are Markdown, pictures are AVIF or SVG,
   formulas and diagrams are drawn from their source in the size and tone of
   the page.
 - **Reader and editor in one.** What the editor previews is what the reader

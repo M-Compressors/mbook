@@ -111,20 +111,22 @@ independently of the Rust 1.89 minimum for the default import build.
 
 | Format | Output |
 | --- | --- |
-| EPUB | EPUB 3 with XHTML chapters in reading order, contents, [landmarks](#landmarks-in-an-epub), links, footnotes, metadata, a PNG cover and illustrations, and diagrams and formulas as PNG resources. The contents are those of the book, nested by their levels, in the navigation document and in the NCX of EPUB 2; a chapter that no entry leads to is listed as `Chapter` and its number. The package dates the book with its date, or with the time of the export when it has none. |
+| EPUB | EPUB 3 with XHTML chapters in reading order, contents, [landmarks](#landmarks-in-an-epub), links, footnotes, metadata, a PNG cover and illustrations, vector pictures as SVG resources, and diagrams and formulas as PNG resources. The contents are those of the book, nested by their levels, in the navigation document and in the NCX of EPUB 2; a chapter that no entry leads to is listed as `Chapter` and its number. The package dates the book with its date, or with the time of the export when it has none. |
 | DOCX | Editable Word paragraphs and headings, [lists numbered by Word](#lists), basic inline styles, PNG pictures, diagrams and formulas, and core metadata. Tables are flattened into paragraphs. |
 | FB2 | FictionBook 2 XML with chapter sections, basic inline styles, metadata and Base64-encoded PNG pictures, diagrams and formulas. An item of a list is a paragraph that opens with its marker. |
 | PDF | A paginated document with selectable text, PNG illustrations, diagrams and formulas, and embedded Noto Sans. Glyph coverage is limited to the bundled font. A formula inside a line is drawn on a line of its own. |
 | CBZ | The paginated edition rasterized as numbered PNG pages, with a `ComicInfo.xml` metadata entry. |
-| HTML | One self-contained document with contents, local links and PNG data URLs. |
-| Markdown | One document with namespaced anchors and footnotes, AVIF data URLs for pictures, and `img` elements with PNG data URLs for diagrams and formulas. Support for inline HTML and data URLs varies across Markdown viewers. |
+| HTML | One self-contained document with contents, local links, PNG data URLs, and SVG data URLs for vector pictures. |
+| Markdown | One document with namespaced anchors and footnotes, AVIF and SVG data URLs for pictures, and `img` elements with PNG data URLs for diagrams and formulas. Support for inline HTML and data URLs varies across Markdown viewers. |
 | Plain text | UTF-8 text in reading order with the alternative text of pictures, diagrams and formulas. An item of a list opens with its marker and is indented by two spaces for each list it is nested in. |
 
 Chapter links and anchors are retained in EPUB, HTML and Markdown. Other
 writers flatten links to their visible text. When an output needs PNG, the
 decoder uses the coded AVIF pixels. AVIF container crop, rotation and mirror properties are
-not applied by these writers. Markdown embeds the original AVIF. Export does
-not fetch network resources.
+not applied by these writers. Markdown embeds the original AVIF. A vector
+picture stays SVG in EPUB, HTML and Markdown; DOCX, FB2, PDF and CBZ get it
+drawn by `resvg` at its size as PNG. Export does not fetch network
+resources.
 
 ### Lists
 
@@ -304,6 +306,7 @@ pub struct ConvertOptions {
 pub struct PictureOptions {
     pub quality: u8,                        // 1 to 100
     pub speed: u8,                          // 1 (smallest file) to 10 (fastest)
+    pub vectors: bool,                      // keep SVG drawings as vector pictures
 }
 
 #[non_exhaustive]
@@ -318,6 +321,7 @@ pub struct ConvertLimits {
 | --- | ---: | --- |
 | `pictures.quality` | 80 | Decided by the format author; not measured yet. |
 | `pictures.speed` | 6 | Decided by the format author; not measured yet. |
+| `pictures.vectors` | `true` | *Proposed.* An SVG drawing stays sharp and small as a vector picture ([ADR-0013](../rfcs/adr/0013-vector-pictures.md)); off, it is drawn as AVIF, for readers of an earlier draft. |
 | `limits.max_source_bytes` | 2 GiB | *Proposed.* Bounds the buffer of a source that cannot seek. |
 | `limits.max_picture_pixels` | 100,000,000 | *Proposed.* A page scanned at 600 dpi is about 35 million pixels. |
 | `limits.book` | `Limits::default()` | The same limits the written file is read with. |

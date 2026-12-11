@@ -88,7 +88,9 @@ Compact
   its paragraph is fitted to the page and is never divided; it starts the
   next page when it does not fit under the text before it. A list, a
   quotation, a table, code or a paragraph with a picture among its words is
-  divided between its rows, so that no line and no picture is cut. The page
+  divided between its rows, so that no line and no picture is cut. A vector
+  picture is drawn at the size it has on the page, so it is sharp at any
+  size; it is drawn as the book stores it, not in the tone of the page. The page
   numbers count the whole book; a number is approximate until the reader has
   measured every chapter at the current typography.
 - The reading slider previews the chapter and progress while seeking.
@@ -275,8 +277,9 @@ the contents, and says where it comes from.
 - **Details** is a form over the metadata of RFC 0001: title, authors,
   language, series, publisher, date, annotation.
 - **Pictures** shows a gallery with a preview, dimensions, size and a remove
-  control for each picture. Pictures and the **Cover** accept AVIF, JPEG,
-  PNG, GIF, WebP and BMP. Adding one offers the name of its file in the
+  control for each picture, AVIF or SVG. Pictures and the **Cover** accept
+  AVIF, JPEG, PNG, GIF, WebP and BMP, and encode them as AVIF; a vector
+  picture comes into a book with an imported EPUB or HTML document. Adding one offers the name of its file in the
   book, a quality and maximum output dimensions. It starts at quality 80 and
   the original dimensions.
 - **Landmarks** marks the places a reading application can take a reader

@@ -17,9 +17,31 @@
 - A second fixture, `tests/fixtures/example-blocks.mbook`, the example book
   in text blocks. `tests/fixtures/example.mbook` is unchanged and is written
   with `text_block_size` zero.
+- Vector pictures (format 1.0 draft, *proposed*,
+  [ADR-0013](https://m-compressors.github.io/mbook/rfcs/adr/0013-vector-pictures.html)):
+  an SVG document as a resource of kind 8, with its size in CSS pixels,
+  shown with the picture syntax. A reader of an earlier draft skips it and
+  shows the alternative text. The cover stays AVIF.
+- `Book::add_svg(path, svg, size)` adds one; it is stored as given,
+  compressed, and `mbook` gains no dependency. `PictureFormat`,
+  `Picture::format`, `PictureEntry::format` and `ResourceKind::VectorPicture`
+  tell the two formats apart; `BookReader::cover` gives an AVIF picture only.
+- The converter keeps the SVG pictures of EPUB and HTML as vector pictures,
+  written back by `usvg` as static drawings: scripts, `foreignObject`,
+  animation and outside references are left out, styles resolved and text
+  drawn as outlines. A drawing with a raster picture inside, or the cover,
+  is still drawn as AVIF. `PictureOptions::vectors`, on by default, turns
+  this off. Export keeps them as SVG in EPUB, HTML and Markdown and draws
+  them as PNG for the other formats.
+- The application draws vector pictures in the reader, the editor and for
+  agents at the size they are shown. It reads no file and draws no raster
+  picture that a drawing names in an `image` element.
 
 ### Changed
 
+- `ProblemKind::MissingCover` also reports a `cover` that names a vector
+  picture; its message is now "the cover is not an AVIF picture of the
+  book". A converted book names its SVG drawings `img/NNNN.svg`.
 - Files written with the default options are not read by mbook 0.3.10 and
   earlier, which reject a `resources` table with more rows than the
   container has records. Write with `text_block_size` zero for them.

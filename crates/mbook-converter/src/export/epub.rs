@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::rc::Rc;
 
-use mbook::Book;
+use mbook::{Book, PictureFormat};
 use rbook::Epub;
 use rbook::ebook::toc::TocEntryKind;
 use rbook::epub::EpubChapter;
@@ -53,6 +53,13 @@ pub(super) fn write(book: &Book, sink: &mut impl Write) -> Result<()> {
     let mut pictures = HashMap::new();
     let mut cover = false;
     for (index, source) in book.pictures().iter().enumerate() {
+        // An SVG picture stays a drawing: SVG is a core media type of EPUB.
+        if source.format() == PictureFormat::Svg {
+            let name = format!("image-{}.svg", index + 1);
+            epub = epub.resource((name.as_str(), source.data().to_vec()));
+            pictures.insert(source.path(), name);
+            continue;
+        }
         let name = format!("image-{}.png", index + 1);
         let png = picture::png(source, Format::Epub)?.bytes.clone();
         if meta.cover() == Some(source.path()) {

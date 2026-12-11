@@ -84,8 +84,9 @@ the source format.
   first, then at the paragraph boundary nearest to the limit.
 - A section without text and without a picture produces no chapter.
 - Chapters are named `ch0001.md`, `ch0002.md`, … in reading order. Pictures
-  are named `img/0001.avif`, `img/0002.avif`, … in the order of their first
-  use, and the cover `img/cover.avif`.
+  are named `img/0001.avif`, `img/0002.svg`, … in the order of their first
+  use, with the extension of the format they are stored in, and the cover
+  `img/cover.avif`.
 
 ### Markdown
 
@@ -149,7 +150,8 @@ to the line.
 | An AVIF file that `Book::add_picture` accepts | The same bytes |
 | JPEG, PNG, GIF, WebP, BMP | Decoded, turned upright by its orientation tag, encoded as AVIF |
 | An animated GIF or WebP | Its first frame, encoded the same way |
-| An SVG document, in EPUB or HTML | Drawn by `resvg`, one pixel to a unit of its size (its `width` and `height`, or else its `viewBox`), encoded as AVIF; with transparency only where it has some |
+| An SVG document, in EPUB or HTML | A vector picture (`kind` 8): read by `usvg` and written back as a static drawing, with a `viewBox` and the size it declares |
+| An SVG document that holds a raster picture, that is the cover, or with `PictureOptions::vectors` off | Drawn by `resvg`, one pixel to a unit of its size (its `width` and `height`, or else its `viewBox`), encoded as AVIF; with transparency only where it has some |
 | Anything else (JPEG 2000, TIFF, WMF) | Not stored; see [Markdown](#markdown) |
 
 - A picture is stored once, however often it is used. Two source names with
@@ -158,7 +160,15 @@ to the line.
 - Before decoding, the pixel count declared by the picture must be
   compared with `ConvertLimits::max_picture_pixels`. An SVG document that
   would have more pixels is drawn smaller, with the same proportions.
-- An SVG document draws its text with the fonts of the system. Of what it
+- A vector picture is the document as `usvg` reads it and writes it back:
+  styles resolved into attributes, `use` elements expanded, text drawn as
+  outlines with the fonts of the system, and nothing of what RFC 0001 asks
+  a writer to leave out: no `script`, `foreignObject`, animation, event
+  attributes or references outside the document. Its size is the size the
+  document declares, in CSS pixels, rounded up to whole pixels; the root gets
+  a `viewBox` of that size, so that it scales. A document that still has a
+  raster `image` after that is drawn as AVIF instead.
+- An SVG document drawn as AVIF draws its text with the fonts of the system. Of what it
   refers to, it draws only a PNG, JPEG, GIF or WebP picture written into it
   as a `data:` address, whose declared pixels are within the same limit; a
   file named by its path is never read, and an SVG document inside it is not

@@ -26,4 +26,7 @@ mod sample;
 mod texts;
 #[cfg(test)]
 #[cfg(all(feature = "read", feature = "write"))]
+mod vectors;
+#[cfg(test)]
+#[cfg(all(feature = "read", feature = "write"))]
 mod writing;

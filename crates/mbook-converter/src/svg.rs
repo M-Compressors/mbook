@@ -1,22 +1,20 @@
-//! SVG documents drawn as pixels with `resvg`, and the pictures one may draw
-//! from outside itself.
+//! SVG documents written back as vector pictures or drawn as pixels with
+//! `resvg`, and the pictures one may draw from outside itself.
 //!
-//! A picture of a source that is an SVG document is drawn here before it is
-//! encoded as AVIF; the writers draw their figures with the same rule for
-//! the pictures inside them.
+//! A picture of a source that is an SVG document is kept here as a vector
+//! picture, written back by `usvg`, or drawn before it is encoded as AVIF.
+//! The writers draw a vector picture of a book here, and their figures with
+//! the same rule for the pictures inside them.
 
-#[cfg(svg_pictures)]
 use image::{DynamicImage, RgbImage, RgbaImage};
 use image::{ImageFormat, ImageReader};
 use resvg::usvg::{ImageHrefResolver, ImageKind};
-#[cfg(svg_pictures)]
 use resvg::{
     tiny_skia::{IntSize, Pixmap, PremultipliedColorU8, Transform},
     usvg::{self, fontdb},
 };
 use std::io::Cursor;
 use std::sync::Arc;
-#[cfg(svg_pictures)]
 use std::sync::OnceLock;
 
 /// What an SVG document may draw from outside itself: a PNG, JPEG, GIF or
@@ -51,7 +49,6 @@ fn raster(data: Arc<Vec<u8>>, max_pixels: u64) -> Option<ImageKind> {
 }
 
 /// Reads an SVG document; `None` when it is none or has no size.
-#[cfg(svg_pictures)]
 fn parse(bytes: &[u8], max_pixels: u64, fonts: Arc<fontdb::Database>) -> Option<usvg::Tree> {
     let options = usvg::Options {
         fontdb: fonts,
@@ -65,7 +62,6 @@ fn parse(bytes: &[u8], max_pixels: u64, fonts: Arc<fontdb::Database>) -> Option<
 /// and fewer when that would be more than `max_pixels`, with the same
 /// proportions and at least one pixel across. `None` when not even that
 /// fits.
-#[cfg(svg_pictures)]
 fn fit(size: IntSize, max_pixels: u64) -> Option<IntSize> {
     let (width, height) = (u64::from(size.width()), u64::from(size.height()));
     if width * height <= max_pixels {
@@ -96,7 +92,6 @@ pub(crate) fn pixels(bytes: &[u8], max_pixels: u64) -> u64 {
 /// Draws an SVG document, with the fonts of the system for its text. A
 /// picture without transparency has no alpha channel. `None` when it cannot
 /// be read or has no size.
-#[cfg(svg_pictures)]
 pub(crate) fn draw(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
     let tree = parse(bytes, max_pixels, fonts())?;
     let declared = tree.size();
@@ -123,8 +118,39 @@ pub(crate) fn draw(bytes: &[u8], max_pixels: u64) -> Option<DynamicImage> {
     })
 }
 
-/// The fonts of the system, loaded once.
+/// An SVG document as a vector picture of a book, and its size: read and
+/// written back by `usvg`. What `usvg` writes is a static drawing: scripts,
+/// embedded HTML, animation, event attributes and references outside the
+/// document are left out, styles and `use` elements resolved, and text drawn
+/// as outlines with the fonts of the system, so that a reader shows it as it
+/// was meant without those fonts. The root gets a `viewBox` of its size, so
+/// that it scales.
+///
+/// `None` when it cannot be read, or when it holds a raster picture, which a
+/// vector picture may not: such a document is drawn as AVIF instead.
 #[cfg(svg_pictures)]
+pub(crate) fn vector(bytes: &[u8], max_pixels: u64) -> Option<(String, mbook::Size)> {
+    let tree = parse(bytes, max_pixels, fonts())?;
+    let options = usvg::WriteOptions {
+        indent: usvg::Indent::None,
+        attributes_indent: usvg::Indent::None,
+        ..usvg::WriteOptions::default()
+    };
+    let written = tree.to_string(&options);
+    if written.contains("<image") {
+        return None;
+    }
+    let size = tree.size();
+    let view_box = format!("<svg viewBox=\"0 0 {} {}\" ", size.width(), size.height());
+    let pixels = size.to_int_size();
+    let size = mbook::Size {
+        width: pixels.width(),
+        height: pixels.height(),
+    };
+    Some((written.replacen("<svg ", &view_box, 1), size))
+}
+
+/// The fonts of the system, loaded once.
 fn fonts() -> Arc<fontdb::Database> {
     static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
     Arc::clone(FONTS.get_or_init(|| {
@@ -135,7 +161,6 @@ fn fonts() -> Arc<fontdb::Database> {
 }
 
 #[cfg(test)]
-#[cfg(svg_pictures)]
 mod tests {
     use super::{IntSize, draw, fit};
     use base64::Engine;

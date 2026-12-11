@@ -134,6 +134,7 @@ impl Book {
             let number = entry.id.number();
             book.place_picture(Picture {
                 path: entry.path.to_owned(),
+                format: entry.format,
                 size: entry.size,
                 data: contents.serial(number)?,
             });

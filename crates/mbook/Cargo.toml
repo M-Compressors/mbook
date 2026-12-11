@@ -1,6 +1,6 @@
 [package]
 name = "mbook"
-description = "Read, edit and create mbook files: Markdown chapters and AVIF pictures in one indexed container"
+description = "Read, edit and create mbook files: Markdown chapters, AVIF and SVG pictures in one indexed container"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

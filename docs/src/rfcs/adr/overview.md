@@ -24,6 +24,7 @@ in the "Rationale and alternatives" table of its Design page:
 | [0010](0010-landmarks.md) | Landmarks are an optional table in a resource of its own | Accepted |
 | [0011](0011-diagrams-and-formulas.md) | Diagrams and formulas are resources of their own kinds, shown the way a picture is | Accepted |
 | [0012](0012-text-blocks.md) | Consecutive text resources may share one frame, a text block | Accepted |
+| [0013](0013-vector-pictures.md) | Vector pictures are SVG documents in a resource kind of their own | Proposed |
 
 ## Status values
 

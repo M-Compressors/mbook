@@ -47,6 +47,8 @@ pub(crate) const KIND_DIAGRAM: u8 = 5;
 pub(crate) const KIND_FORMULA: u8 = 6;
 #[cfg(feature = "write")]
 pub(crate) const KIND_BLOCK: u8 = 7;
+#[cfg(feature = "write")]
+pub(crate) const KIND_VECTOR: u8 = 8;
 
 /// The decoded format header of the version this crate writes.
 #[cfg(feature = "write")]

@@ -7,8 +7,8 @@ in a tenth of a millisecond.**
 [![docs.rs](https://docs.rs/mbook/badge.svg)](https://docs.rs/mbook)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-An mbook file holds a book as Markdown chapters and AVIF pictures in one
-indexed container, compressed with OpenZL. Measured on one illustrated
+An mbook file holds a book as Markdown chapters and AVIF or SVG pictures in
+one indexed container, compressed with OpenZL. Measured on one illustrated
 manual, [as described in the format's RFC][measured]:
 
 - **4× smaller.** A 7.0 MB EPUB became a 1.6 MB mbook file.
@@ -90,7 +90,7 @@ let markdown = book.read_chapter(first)?;
 match book.resolve(first, "img/fig-1.avif") {
     Ok(Destination::Picture(id)) => {
         let size = book.picture(id).map(|picture| picture.size); // reserve space first
-        let avif = book.read_picture(id)?;                       // decode when visible
+        let bytes = book.read_picture(id)?;                      // AVIF or SVG, by `format`
     }
     Ok(Destination::Diagram(id)) => {
         let mermaid = book.read_diagram(id)?;
@@ -242,7 +242,9 @@ match book.save("example.mbook") {
 - **Text is normalised, not repaired.** CRLF and CR become line feeds and a
   byte order mark is dropped. Raw HTML and control characters are reported.
 - **Rendering is the application's job.** Chapters are returned as
-  Markdown, pictures as AVIF bytes, diagrams and formulas as their source.
+  Markdown, pictures as AVIF files or SVG documents, diagrams and formulas
+  as their source. A vector picture is stored as it is given, with the
+  size its writer gives to `add_svg`; no XML parser is linked.
 - **No dependency type is public.** `mopenzl`, `markdown` and `uuid` stay
   behind the crate's own types and errors.
 

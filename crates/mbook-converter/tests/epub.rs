@@ -2,7 +2,7 @@
 #![cfg(feature = "epub")]
 
 use image::{ImageFormat, Rgb, RgbImage};
-use mbook_converter::mbook::{Book, Chapter, Landmark, Toc, TocItem};
+use mbook_converter::mbook::{Book, Chapter, Landmark, PictureFormat, Toc, TocItem};
 use mbook_converter::{ConvertOptions, Converted, Converter, Error, Format, WarningKind};
 use std::io::{Cursor, Write};
 use zip::write::SimpleFileOptions;
@@ -931,6 +931,61 @@ fn svg_pictures_are_drawn_at_the_size_of_their_view_box() -> Outcome {
     );
     assert_eq!(texts(book), ["Text.\n\n![Logo](img/0001.avif)\n"]);
     assert_eq!(kinds(&converted), [] as [&WarningKind; 0]);
+    Ok(())
+}
+
+#[test]
+fn a_vector_cover_is_drawn_and_a_vector_picture_stays_a_drawing() -> Outcome {
+    let manifest = [
+        page_item("c1", "text/c1.xhtml"),
+        item("cover", "images/cover.svg", "image/svg+xml", "cover-image"),
+        item("map", "images/map.svg", "image/svg+xml", ""),
+    ]
+    .concat();
+    let opf = package3(&manifest, &spine(&["c1"]));
+    let drawing = |width: u32, height: u32| {
+        format!(
+            "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" \
+viewBox=\"0 0 {width} {height}\"><style>.a {{ fill: #0a0 }}</style>\
+<rect class=\"a\" width=\"4\" height=\"4\"/><script>alert(1)</script></svg>"
+        )
+    };
+    let (cover, map) = (drawing(30, 45), drawing(16, 8));
+    let source = epub(
+        &opf,
+        &[
+            (
+                "text/c1.xhtml",
+                page("<p><img src=\"../images/map.svg\" alt=\"Map\"/></p>").as_bytes(),
+            ),
+            ("images/cover.svg", cover.as_bytes()),
+            ("images/map.svg", map.as_bytes()),
+        ],
+    )?;
+    let converted = epub_converter().load_slice(&source)?;
+    let book = &converted.book;
+    assert_eq!(book.meta().cover(), Some("img/cover.avif"));
+    assert_eq!(
+        pictures(book),
+        [
+            ("img/cover.avif".to_owned(), (30, 45)),
+            ("img/0001.svg".to_owned(), (16, 8)),
+        ]
+    );
+    let formats: Vec<_> = book
+        .pictures()
+        .iter()
+        .map(mbook_converter::mbook::Picture::format)
+        .collect();
+    assert_eq!(formats, [PictureFormat::Avif, PictureFormat::Svg]);
+    assert_eq!(texts(book), ["![Map](img/0001.svg)\n"]);
+    // The style sheet is resolved and the script left out.
+    let map = book.picture("img/0001.svg").map(|p| p.data().to_vec());
+    let map = String::from_utf8(map.unwrap_or_default())?;
+    assert!(
+        map.contains("fill=\"#00aa00\"") && !map.contains("script"),
+        "{map}"
+    );
     Ok(())
 }
 

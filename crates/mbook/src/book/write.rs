@@ -6,12 +6,13 @@ use crate::container::{self, Writer};
 use crate::error::{Error, Problem, ProblemKind, Problems, ResolveError, Result};
 use crate::format::{
     KIND_ANCHORS, KIND_BLOCK, KIND_DIAGRAM, KIND_FORMULA, KIND_LANDMARKS, KIND_PICTURE,
-    KIND_SERVICE, KIND_TEXT, SERVICE_COUNT,
+    KIND_SERVICE, KIND_TEXT, KIND_VECTOR, SERVICE_COUNT,
 };
 use crate::link::{self, Parsed};
 use crate::options::{Limits, WriteOptions};
 use crate::tables::{self, AnchorRow, LandmarkRow, ResourceRow, Tables, TocRow};
 use crate::text;
+use crate::types::PictureFormat;
 use std::io::Write;
 use std::path::Path;
 
@@ -63,8 +64,9 @@ impl Book {
     /// # Errors
     ///
     /// Every problem found, not only the first: links and pictures that lead
-    /// nowhere, raw HTML, a cover that is not in the book, contents items
-    /// that do not resolve, a diagram or a formula without a source.
+    /// nowhere, raw HTML, a cover that is not an AVIF picture of the book,
+    /// contents items that do not resolve, a diagram or a formula without a
+    /// source.
     pub fn check(&self) -> Result<(), Problems> {
         self.layout(0).map(drop)
     }
@@ -117,7 +119,12 @@ impl Book {
                     out.table(&tables::chapter_anchor_columns(&chapter.extra_anchors)?)?;
                 }
                 Content::Chapter(chapter) => out.text(&chapter.text)?,
-                Content::Picture(picture) => out.stored(&picture.data)?,
+                // An AVIF file is entropy-coded already; an SVG document is
+                // text, and compresses as text does.
+                Content::Picture(picture) => match picture.format {
+                    PictureFormat::Avif => out.stored(&picture.data)?,
+                    PictureFormat::Svg => out.compressed(&picture.data)?,
+                },
                 Content::Diagram(diagram) => out.text(&diagram.source)?,
                 Content::Formula(formula) => out.text(&formula.source)?,
                 Content::Block(texts) => out.table(&tables::block_columns(texts)?)?,
@@ -159,8 +166,16 @@ impl Book {
     /// blocks of up to `block_size` bytes; none when it is zero.
     fn layout(&self, block_size: u64) -> Result<Layout<'_>, Problems> {
         let mut problems = Vec::new();
+        // A cover is an AVIF picture.
         let cover = self.meta.cover().map(|path| match self.slots.get(path) {
-            Some(Slot::Picture(index)) => Some(*index),
+            Some(Slot::Picture(index))
+                if self
+                    .pictures
+                    .get(*index)
+                    .is_some_and(|picture| picture.format == PictureFormat::Avif) =>
+            {
+                Some(*index)
+            }
             _ => None,
         });
         if cover == Some(None) {
@@ -629,7 +644,13 @@ impl Content<'_> {
             Self::Picture(picture) => ResourceRow {
                 width: picture.size.width,
                 height: picture.size.height,
-                ..row(KIND_PICTURE, &picture.path)
+                ..row(
+                    match picture.format {
+                        PictureFormat::Avif => KIND_PICTURE,
+                        PictureFormat::Svg => KIND_VECTOR,
+                    },
+                    &picture.path,
+                )
             },
         }
     }

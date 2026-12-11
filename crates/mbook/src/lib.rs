@@ -1,8 +1,8 @@
 //! Read, edit and create mbook files.
 //!
-//! An mbook file holds a book as Markdown chapters and AVIF pictures, with
-//! diagrams in Mermaid notation, formulas in the notation of `KaTeX`, and
-//! small tables that describe it. The format is specified by RFC 0001, in the
+//! An mbook file holds a book as Markdown chapters, pictures as AVIF files
+//! or SVG drawings, diagrams in Mermaid notation, formulas in the notation
+//! of `KaTeX`, and small tables that describe it. The format is specified by RFC 0001, in the
 //! `docs/src/rfcs` folder of the repository, and this API is described in
 //! `docs/src/mbook`.
 //!
@@ -72,7 +72,7 @@ pub use options::{Limits, ReadOptions, WriteOptions};
 pub use reader::BookReader;
 pub use types::{
     Anchor, ChapterEntry, Destination, DiagramEntry, FormulaEntry, LandmarkEntry, PictureEntry,
-    Position, Resource, ResourceKind, Size, TocEntry, Version,
+    PictureFormat, Position, Resource, ResourceKind, Size, TocEntry, Version,
 };
 
 /// Tells whether a file looks like an mbook file from its first bytes.

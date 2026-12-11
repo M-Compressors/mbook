@@ -10,7 +10,7 @@ use crate::meta::Meta;
 use crate::options::{Limits, ReadOptions};
 use crate::types::{
     Anchor, ChapterEntry, Destination, DiagramEntry, FormulaEntry, LandmarkEntry, PictureEntry,
-    Position, Resource, TocEntry, Version,
+    PictureFormat, Position, Resource, TocEntry, Version,
 };
 use mopenzl::TypedOutput;
 use mopenzl::framing::{FramedDecompressor, FramedIndex};
@@ -250,10 +250,14 @@ impl<R: Read + Seek> BookReader<R> {
         self.index.find_formula(path)
     }
 
-    /// The cover named by the metadata, when it is a picture of the book.
+    /// The cover named by the metadata, when it is an AVIF picture of the
+    /// book.
     #[must_use]
     pub fn cover(&self) -> Option<PictureEntry<'_>> {
-        self.meta().cover().and_then(|path| self.find_picture(path))
+        self.meta()
+            .cover()
+            .and_then(|path| self.find_picture(path))
+            .filter(|cover| cover.format == PictureFormat::Avif)
     }
 
     /// The id of the chapter with this resource number, when that resource
@@ -432,9 +436,12 @@ impl<R: Read + Seek> BookReader<R> {
         self.index.read_landmarks(table, &outputs)
     }
 
-    /// Reads one picture as the bytes of an AVIF file.
+    /// Reads one picture: the bytes of an AVIF file, or of an SVG document
+    /// as UTF-8, as the [`format`](PictureEntry::format) of its entry says.
     ///
-    /// An error here does not affect other resources.
+    /// The bytes of an SVG document are not checked here: a reader that
+    /// draws one runs no script and fetches nothing for it, whatever it
+    /// holds. An error here does not affect other resources.
     ///
     /// # Errors
     ///
@@ -496,7 +503,7 @@ impl<R: Read + Seek> BookReader<R> {
     }
 
     /// Reads the cover as the bytes of an AVIF file; `None` when the book
-    /// has no cover.
+    /// has no cover, or names something else than an AVIF picture.
     ///
     /// # Errors
     ///

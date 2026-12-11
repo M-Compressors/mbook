@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::entities::book::chapter::PictureRef;
 use crate::entities::book::error::BookError;
 use crate::entities::book::source::BookSource;
-use crate::entities::picture::{PictureCache, PictureError, decode_avif};
+use crate::entities::picture::{PictureCache, PictureError, decode_fitted};
 use crate::shared::layout::SizeClass;
 use crate::widgets::chapter_view::{PictureState, picture_size};
 
@@ -53,16 +53,15 @@ pub(super) enum LoadError {
 /// What a job gives back: the image and the bytes it takes.
 pub(super) type Loaded = (Arc<RenderImage>, usize);
 
-/// Reads, decodes and scales a picture to its fitted dimensions.
+/// Reads a picture and makes it its fitted dimensions: an AVIF file is
+/// decoded and scaled, an SVG document drawn at that size.
 pub(super) fn load(
     source: &BookSource,
     picture: PictureRef,
-    (width, height): (u32, u32),
+    size: (u32, u32),
 ) -> Result<Loaded, LoadError> {
     let bytes = source.read_picture(picture).map_err(LoadError::Read)?;
-    let bitmap = decode_avif(&bytes, MAX_PIXELS)
-        .map_err(LoadError::Decode)?
-        .resize(width, height);
+    let bitmap = decode_fitted(&bytes, size, MAX_PIXELS).map_err(LoadError::Decode)?;
     let bytes = bitmap.byte_len();
     Ok((bitmap.into_render_image(), bytes))
 }
@@ -439,6 +438,29 @@ mod tests {
         let (image, bytes) = load(&s.source, picture, (4, 2))?;
         assert!(bytes > 0 && bytes <= 4 * picture.height as usize * 4 * 4);
         assert!(image.size(0).width.0 <= 4);
+        Ok(())
+    }
+
+    #[test]
+    fn a_vector_picture_of_the_book_is_drawn_at_the_size_asked() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("v.mbook");
+        let mut book = mbook::Book::new("V", "en")?;
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 20\">\
+            <rect width=\"40\" height=\"20\" fill=\"#36c\"/></svg>";
+        let size = mbook::Size {
+            width: 40,
+            height: 20,
+        };
+        book.add_svg("img/map.svg", svg, size)?;
+        book.add_chapter("a.md", "![map](img/map.svg)\n")?;
+        book.save(&path)?;
+        let (_, source) = open(&path)?;
+        let picture = source.prepare_chapter(0)?.pictures["img/map.svg"];
+        assert_eq!((picture.width, picture.height), (40, 20));
+        let (image, bytes) = load(&source, picture, (80, 40))?;
+        assert_eq!(bytes, 80 * 40 * 4);
+        assert_eq!(image.size(0).width.0, 80);
         Ok(())
     }
 

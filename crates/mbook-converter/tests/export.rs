@@ -2,7 +2,7 @@
 
 #![cfg(feature = "export")]
 
-use mbook_converter::mbook::{Book, Landmark, Toc, TocItem};
+use mbook_converter::mbook::{Book, Landmark, Size, Toc, TocItem};
 use mbook_converter::{ConvertOptions, Converter, Error, Format};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
@@ -859,5 +859,78 @@ fn a_word_document_fits_a_wide_diagram_to_the_page() -> Outcome {
         .ok_or("no picture extent")?
         .parse()?;
     assert_eq!(width, 5_650_000, "{document}");
+    Ok(())
+}
+
+/// A book whose only chapter shows a vector picture of 32 by 16 pixels.
+fn drawn() -> Result<Book, Box<dyn std::error::Error>> {
+    let mut book = Book::new("Drawn", "en")?;
+    book.add_svg(
+        "img/map.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 16\">\
+         <rect width=\"32\" height=\"16\" fill=\"#36c\"/></svg>",
+        Size {
+            width: 32,
+            height: 16,
+        },
+    )?;
+    book.add_chapter("one.md", "# The map\n\n![The map](img/map.svg)\n")?;
+    Ok(book)
+}
+
+#[test]
+fn an_epub_carries_a_vector_picture_as_svg() -> Outcome {
+    let bytes = export(&drawn()?, Format::Epub)?;
+    let names = zip_entries(bytes.clone())?;
+    assert!(
+        names.iter().any(|name| name == "OEBPS/image-1.svg"),
+        "{names:?}"
+    );
+    let chapter = zip_text(&bytes, "OEBPS/chapter-1.xhtml")?;
+    assert!(chapter.contains("<img src=\"image-1.svg\""), "{chapter}");
+    let package = zip_text(&bytes, PACKAGE)?;
+    assert!(package.contains("image/svg+xml"), "{package}");
+    Ok(())
+}
+
+#[test]
+fn an_html_document_writes_a_vector_picture_into_itself_as_svg() -> Outcome {
+    let data = export(&drawn()?, Format::Html)?;
+    let html = std::str::from_utf8(&data)?;
+    assert!(
+        html.contains("<img src=\"data:image/svg+xml;base64,"),
+        "{html}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_markdown_document_writes_a_vector_picture_into_itself_as_svg() -> Outcome {
+    let data = export(&drawn()?, Format::Markdown)?;
+    let markdown = std::str::from_utf8(&data)?;
+    assert!(
+        markdown.contains("](data:image/svg+xml;base64,"),
+        "{markdown}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_fictionbook_document_carries_a_vector_picture_drawn_as_png() -> Outcome {
+    let data = export(&drawn()?, Format::Fb2)?;
+    let xml = std::str::from_utf8(&data)?;
+    assert_eq!(xml.matches("<binary ").count(), 1, "{xml}");
+    assert!(xml.contains("content-type=\"image/png\""), "{xml}");
+    Ok(())
+}
+
+#[test]
+fn a_word_document_and_a_pdf_draw_a_vector_picture() -> Outcome {
+    let media: Vec<_> = zip_entries(export(&drawn()?, Format::Docx)?)?
+        .into_iter()
+        .filter(|name| name.starts_with("word/media/") && is_png(name))
+        .collect();
+    assert_eq!(media.len(), 1, "{media:?}");
+    assert_ne!(export(&drawn()?, Format::Pdf)?.len(), 0);
     Ok(())
 }

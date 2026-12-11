@@ -7,7 +7,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 Convert books between other formats and [mbook](https://m-compressors.github.io/mbook/)
-files: Markdown chapters and AVIF pictures in one indexed container.
+files: Markdown chapters and AVIF or SVG pictures in one indexed container.
 
 - **Eight formats in, eight out.** EPUB, FB2, PDF, comic archives, Word,
   HTML, Markdown and plain text are read; with the `export` feature the
@@ -209,8 +209,11 @@ source ─▶ detect ─▶ front end ─▶ draft ─▶ assembler ─▶ Book 
   in GitHub Flavored Markdown without raw HTML. A chapter above 256 KiB is
   split at its headings.
 - **Pictures.** JPEG, PNG, GIF, WebP and BMP are encoded as AVIF; AVIF
-  pictures are kept as they are. An SVG picture of EPUB or HTML is drawn at
-  the size it declares and encoded the same way. A picture is stored once,
+  pictures are kept as they are. An SVG picture of EPUB or HTML stays a
+  vector picture, written back by `usvg` as a static drawing: no scripts,
+  no animation, no references outside it, text as outlines. One that holds
+  a raster picture, or the cover, is drawn at the size it declares and
+  encoded as AVIF; so is every SVG picture with `pictures.vectors` off. A picture is stored once,
   however often it is used, and nothing is fetched from a network or read
   from disk.
 - **Links.** A link inside the book keeps its target down to the block: a
@@ -247,6 +250,7 @@ known.
 | --- | ---: |
 | `pictures.quality`, 1 to 100 | 80 |
 | `pictures.speed`, 1 (smallest file) to 10 (fastest) | 6 |
+| `pictures.vectors`: keep SVG drawings as vector pictures | `true` |
 | `limits.max_source_bytes` | 2 GiB |
 | `limits.max_picture_pixels` | 100,000,000 |
 | `limits.book` | `mbook::Limits::default()` |

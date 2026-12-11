@@ -52,8 +52,8 @@ is in the [changelog](CHANGELOG.md).
 
 ## Why mbook
 
-An mbook file holds Markdown chapters, AVIF pictures, Mermaid diagrams and
-KaTeX formulas in one indexed container, compressed with [OpenZL]. It opens
+An mbook file holds Markdown chapters, AVIF pictures, SVG drawings, Mermaid
+diagrams and KaTeX formulas in one indexed container, compressed with [OpenZL]. It opens
 without being read in full, decodes only what is on screen, and needs neither
 a web engine nor an XML parser to show.
 
@@ -229,8 +229,8 @@ for warning in &report.warnings {
 | Import | EPUB, FB2, PDF, comic archives, Word, HTML, Markdown, plain text | `epub`, `fb2`, `pdf`, `cbz`, `docx`, `html`, `md`, `txt`, all on by default |
 | Export | The same eight | `export`, off by default |
 
-- Imported pictures are encoded as AVIF; SVG pictures of EPUB and HTML are
-  drawn first.
+- Imported pictures are encoded as AVIF; SVG pictures of EPUB and HTML stay
+  vector pictures, cleaned into static drawings by `usvg`.
 - Export writes Mermaid diagrams and KaTeX formulas as PNG pictures, the
   landmarks of a book in EPUB, and lists numbered by Word in DOCX. It also
   draws figures as SVG and PNG for the app.
@@ -250,7 +250,7 @@ resource 2   resources   kind, path, width, height      one row per resource
 resource 3   toc         level, title, resource, offset
 resource 4   anchors     resource, offset, name         heading anchors
 resource 5…  landmarks, when the book has any; the cover picture; then
-             chapters, then pictures, diagrams and formulas;
+             chapters, then pictures (AVIF and SVG), diagrams and formulas;
              a chapter that names other lines follows its own anchor table
 index + footer                                          provided by the container
 ```
@@ -265,7 +265,7 @@ The format and the APIs are drafts and may still change.
 | Part | State | What is known |
 | --- | --- | --- |
 | File format 1.0 | Draft | [RFC 0001][format] and its [decision records][adr]. |
-| `mbook` | Complete; on [crates.io](https://crates.io/crates/mbook) | Implements the whole of RFC 0001 and of [its API][lib-api]: lazy reading, loading into memory, creating, editing, checking and writing, including chapter anchor tables, diagram and formula sources and text blocks. Tested against files built by hand and against real AVIF pictures. |
+| `mbook` | Complete; on [crates.io](https://crates.io/crates/mbook) | Implements the whole of RFC 0001 and of [its API][lib-api]: lazy reading, loading into memory, creating, editing, checking and writing, including chapter anchor tables, diagram and formula sources, text blocks and vector pictures. Tested against files built by hand and against real AVIF pictures. |
 | `mbook-converter` | Working; on [crates.io](https://crates.io/crates/mbook-converter) | Implements [its API][converter-api]. Tested against sources its tests build in memory, not yet against a collection of real books. The limits of each format are in [its conversion rules][converter-status]. |
 | `mbook-ui` | First version | Everything listed under [The application](#the-application). Tested in headless windows and on macOS with an imported book. The Android build, on the platform of gpui-mobile, starts and shows the library on a phone; picking, exporting and sharing books there are untried. Remaining platform and accessibility checks are on [its status page][app-status]. |
 

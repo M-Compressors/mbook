@@ -2,7 +2,7 @@
 
 use avif_decode::Image;
 use image::{ExtendedColorType, ImageEncoder as _, codecs::png::PngEncoder};
-use mbook::Picture;
+use mbook::{Picture, PictureFormat};
 
 use super::export_error;
 use super::{Format, Result};
@@ -15,7 +15,12 @@ pub(crate) struct Png {
     pub(crate) height: u32,
 }
 
+/// A picture as a PNG: an AVIF file decoded, an SVG document drawn at its
+/// size.
 pub(super) fn png(picture: &Picture, format: Format) -> Result<Png> {
+    if picture.format() == PictureFormat::Svg {
+        return drawn(picture, format);
+    }
     let mut bytes = picture.data();
     let avif = avif_parse::read_avif(&mut bytes).map_err(|error| export_error(format, error))?;
     let primary = avif
@@ -116,13 +121,60 @@ pub(super) fn png(picture: &Picture, format: Format) -> Result<Png> {
     })
 }
 
+/// An SVG document drawn at its size, one pixel to a CSS pixel, or smaller
+/// within the pixel limit.
+fn drawn(picture: &Picture, format: Format) -> Result<Png> {
+    let image = crate::svg::draw(picture.data(), MAX_PIXELS)
+        .ok_or_else(|| export_error(format, "an SVG picture cannot be drawn"))?;
+    let (width, height) = (image.width(), image.height());
+    let mut bytes = Vec::new();
+    PngEncoder::new(&mut bytes)
+        .write_image(image.as_bytes(), width, height, image.color().into())
+        .map_err(|error| export_error(format, error))?;
+    Ok(Png {
+        bytes,
+        width,
+        height,
+    })
+}
+
 fn high_byte(sample: u16) -> u8 {
     sample.to_be_bytes()[0]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::high_byte;
+    use super::{Format, high_byte, png};
+    use mbook::Book;
+
+    #[test]
+    fn an_svg_picture_is_drawn_at_its_size() {
+        let mut book = Book::new("T", "en").unwrap();
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\">\
+                   <rect width=\"30\" height=\"20\" fill=\"#00f\"/></svg>";
+        let size = mbook::Size {
+            width: 30,
+            height: 20,
+        };
+        let picture = book.add_svg("a.svg", svg, size).unwrap();
+        let drawn = png(picture, Format::Fb2).unwrap();
+        assert_eq!((drawn.width, drawn.height), (30, 20));
+        let decoded = image::load_from_memory(&drawn.bytes).unwrap().to_rgba8();
+        assert_eq!(decoded.get_pixel(15, 10).0, [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn an_svg_picture_that_cannot_be_drawn_is_an_export_error() {
+        let mut book = Book::new("T", "en").unwrap();
+        let size = mbook::Size {
+            width: 30,
+            height: 20,
+        };
+        let picture = book.add_svg("a.svg", "<svg", size).unwrap();
+        let error = png(picture, Format::Fb2).err().unwrap();
+        let source = std::error::Error::source(&error).map(ToString::to_string);
+        assert_eq!(source.as_deref(), Some("an SVG picture cannot be drawn"));
+    }
 
     #[test]
     fn reducing_a_sample_to_eight_bits_keeps_its_most_significant_bits() {

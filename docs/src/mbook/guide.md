@@ -37,7 +37,8 @@ let text = book.read_chapter(first)?;
 match book.resolve(first, "img/fig-1.avif") {
     Ok(Destination::Picture(id)) => {
         let size = book.picture(id).map(|p| p.size);   // reserve space first
-        let avif = book.read_picture(id)?;             // decode when visible
+        let format = book.picture(id).map(|p| p.format); // AVIF or SVG
+        let bytes = book.read_picture(id)?;            // decode when visible
     }
     Ok(Destination::Diagram(id)) => {
         let mermaid = book.read_diagram(id)?;          // draw it, or show the alt text
@@ -200,6 +201,32 @@ book.formula_mut("math/speed.tex").unwrap().set_source(r"v = \frac{\Delta s}{\De
   of what it cannot render.
 - A reference with the syntax of a picture resolves when it names a picture,
   a diagram or a formula. A link to one of them does not.
+
+## Vector pictures
+
+A drawing can be kept as an SVG document, so that it stays sharp at any
+size. Its writer gives the size of the drawing at its natural scale, in CSS
+pixels:
+
+```rust
+use mbook::{PictureFormat, Size};
+
+let map = fs::read_to_string("img/map.svg")?;
+let picture = book.add_svg("img/map.svg", map, Size { width: 480, height: 320 })?;
+assert_eq!(picture.format(), PictureFormat::Svg);
+book.add_chapter("ch04.md", "![The line to the harbour](img/map.svg)\n")?;
+```
+
+- A chapter shows it like any picture, and `BookReader` gives it a
+  `PictureId` whose entry says `PictureFormat::Svg`.
+- The document is stored as it is given, compressed. `mbook` does not parse
+  it. RFC 0001 asks for a static drawing: no scripts, no animation, no
+  embedded HTML or raster pictures, no reference outside the document.
+  `mbook-converter` writes such a document with `usvg`; a tool of its own
+  is expected to do the same, and a reading application draws whatever it
+  finds as a static picture.
+- The cover is always an AVIF picture: `set_cover` takes AVIF only, and
+  `BookReader::cover` gives no vector picture.
 
 ## Naming a line that is not a heading
 

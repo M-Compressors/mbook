@@ -199,7 +199,7 @@ fn a_picture_given_as_svg_is_added_and_shown_as_png(cx: &mut TestAppContext) {
     )
     .unwrap();
     assert!(shown.png.is_some_and(|png| png.starts_with(b"\x89PNG")));
-    assert_eq!(shown.avif, None);
+    assert_eq!(shown.picture, None);
     assert_eq!(shown.value["width"], 8);
 }
 

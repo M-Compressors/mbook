@@ -124,8 +124,13 @@ fn kind_code_seven_is_a_text_block() {
 }
 
 #[test]
+fn kind_code_eight_is_a_vector_picture() {
+    assert_eq!(ResourceKind::from(8), ResourceKind::VectorPicture);
+}
+
+#[test]
 fn an_undefined_kind_code_is_kept() {
-    assert_eq!(ResourceKind::from(8), ResourceKind::Unknown(8));
+    assert_eq!(ResourceKind::from(9), ResourceKind::Unknown(9));
 }
 
 #[test]

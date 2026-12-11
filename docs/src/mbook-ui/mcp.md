@@ -228,7 +228,7 @@ computer. `format` is `epub`, `fb2`, `pdf`, `cbz`, `docx`, `html`, `md` or
 | `read_chapter` | `book`, `chapter`, `anchor?` or `lines?: {from, to}` | `{text, revision, first_line, last_line, total_lines}` |
 | `search_book` | `book`, `query`, `regex = false`, `limit = 50` | `{matches: [{chapter, line, column, snippet}], truncated}`; at most 500 |
 | `read_figure` | `book`, `path` | `{kind, source, used_by}` |
-| `view_picture` | `book`, `path`, `max_size = 1024` | A PNG image no larger than `max_size` on either side, at most 2048, and `{width, height, bytes, alt, used_by}` |
+| `view_picture` | `book`, `path`, `max_size = 1024` | A PNG image no larger than `max_size` on either side, at most 2048, of an AVIF or a vector picture, and `{width, height, bytes, alt, used_by}` |
 | `get_guide` | `topic` | `{topic, text}`: one topic of [What the agent is told](#what-the-agent-is-told) |
 
 `get_book` gives the structure and none of the content:

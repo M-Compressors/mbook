@@ -447,6 +447,13 @@ fn png_data_url(
 
     Ok(match entry {
         Entry::Occupied(entry) => entry.get().clone(),
+        // An SVG picture stays a drawing.
+        Entry::Vacant(entry) if picture.format() == mbook::PictureFormat::Svg => entry
+            .insert(format!(
+                "data:image/svg+xml;base64,{}",
+                STANDARD.encode(picture.data())
+            ))
+            .clone(),
         Entry::Vacant(entry) => {
             let png = super::picture::png(picture, crate::Format::Html)?;
             entry
@@ -463,17 +470,22 @@ pub(super) fn write_markdown(book: &Book, sink: &mut impl std::io::Write) -> Res
     use pulldown_cmark_to_cmark::cmark;
 
     writeln!(sink, "# {}", crate::markdown::escape(book.meta().title()))?;
-    let avif_data_url = |picture: &mbook::Picture| {
-        format!("data:image/avif;base64,{}", STANDARD.encode(picture.data()))
+    // A picture is written into the document as it is stored.
+    let stored_data_url = |picture: &mbook::Picture| {
+        let media = match picture.format() {
+            mbook::PictureFormat::Svg => "image/svg+xml",
+            _ => "image/avif",
+        };
+        format!("data:{media};base64,{}", STANDARD.encode(picture.data()))
     };
     if let Some(cover) = book.meta().cover().and_then(|path| book.picture(path)) {
-        writeln!(sink, "\n![Cover]({})", avif_data_url(cover))?;
+        writeln!(sink, "\n![Cover]({})", stored_data_url(cover))?;
     }
     let mut drawings = Drawings::new(Format::Markdown, TEXT, DENSITY);
     let mut figures = HashMap::new();
     for index in 0..book.chapters().len() {
         let embed = |graphic| match graphic {
-            Graphic::Picture(picture) => Ok(Some(Embedded::Picture(avif_data_url(picture)))),
+            Graphic::Picture(picture) => Ok(Some(Embedded::Picture(stored_data_url(picture)))),
             figure => figure_data_url(&mut drawings, &mut figures, figure),
         };
         let mut body = String::new();

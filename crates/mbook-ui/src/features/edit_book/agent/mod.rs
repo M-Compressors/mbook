@@ -94,8 +94,9 @@ pub(crate) struct Answer {
     pub(crate) value: Value,
     /// A PNG image to show the agent.
     pub(crate) png: Option<Vec<u8>>,
-    /// The AVIF file of a picture, for the caller to turn into PNG.
-    pub(crate) avif: Option<Vec<u8>>,
+    /// The stored file of a picture, AVIF or SVG, for the caller to turn into
+    /// PNG.
+    pub(crate) picture: Option<Vec<u8>>,
     /// The chapters whose text changed.
     pub(crate) chapters: Vec<String>,
     /// The book has changes that are not saved, after the call.
@@ -109,7 +110,7 @@ impl Answer {
             // The types of this module serialise to JSON without failing.
             value: serde_json::to_value(value).unwrap_or(Value::Null),
             png: None,
-            avif: None,
+            picture: None,
             chapters: Vec::new(),
             unsaved: false,
         }
@@ -560,7 +561,7 @@ fn picture(book: &Book, path: &str) -> Result<Answer, AgentError> {
         alt: alt(&uses, path),
         used_by: used_by(book, path),
     });
-    answer.avif = Some(picture.data().to_vec());
+    answer.picture = Some(picture.data().to_vec());
     Ok(answer)
 }
 

@@ -512,7 +512,7 @@ fn a_picture_is_given_with_its_file() -> Result {
             }))
             .await
     })?;
-    assert_eq!(answer.avif.as_deref(), Some(PICTURE));
+    assert_eq!(answer.picture.as_deref(), Some(PICTURE));
     assert_eq!(answer.value["alt"], "The hall");
     Ok(())
 }

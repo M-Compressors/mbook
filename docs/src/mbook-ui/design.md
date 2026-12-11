@@ -84,7 +84,7 @@ several packages share.
 | `axum`, `tokio`, `tokio-util`, desktop only | 0.8.9, 1.54.1, 0.7.20; `tokio` and `hyper` were in the tree already | MIT | The HTTP server under `rmcp`, on a current-thread runtime of its own thread; the token that stops it |
 | `serde`, `serde_json`, `schemars` | 1.0, 1.0, 1.2.3; in the tree of `rmcp` | MIT OR Apache-2.0; `schemars` MIT | The arguments and answers of the tools and their JSON schemas |
 | `base64`, desktop only | 0.23.1; in the tree already | MIT OR Apache-2.0 | Pictures in base64 |
-| `resvg` | The version of the workspace, which `mbook-converter` shares | Apache-2.0 OR MIT | Drawing an SVG picture an agent gives before it is encoded |
+| `resvg` | The version of the workspace, which `mbook-converter` shares and builds on every target, Android included | Apache-2.0 OR MIT | Drawing the vector pictures of a book in the reader, the editor and for agents, at the size they are shown, with an `image` resolver that reads no file and decodes no `data:` picture; drawing an SVG picture an agent gives before it is encoded |
 
 gpui-mobile is taken from a fork, pinned to a commit: its only release on
 crates.io, 0.1.0, is built for gpui-pre 0.3.5, its `main` is on 0.3.10, and

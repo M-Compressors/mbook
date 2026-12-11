@@ -24,7 +24,7 @@ use super::markup::picture_markdown;
 use super::picture_prompt::{description_hint, description_label};
 use super::visual_figures::Shown;
 use crate::entities::book::chapter::{image_path, picture_destinations};
-use crate::entities::picture::{PictureCache, decode_avif};
+use crate::entities::picture::{PictureCache, decode_fitted};
 use crate::features::edit_book::actor::EditHandle;
 use crate::features::edit_book::outline::PictureOutline;
 use crate::shared::compute;
@@ -478,9 +478,7 @@ fn resolve(
         let decoded = if let Ok(encoded) = encoded {
             let (width, height) = key.1;
             cx.background_spawn(compute::spawn(move || {
-                let bitmap = decode_avif(&encoded, MAX_DECODE_PIXELS)
-                    .ok()?
-                    .resize(width, height);
+                let bitmap = decode_fitted(&encoded, (width, height), MAX_DECODE_PIXELS).ok()?;
                 Some((bitmap.byte_len(), bitmap.into_render_image()))
             }))
             .await

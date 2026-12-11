@@ -13,7 +13,8 @@ An mbook file is one indexed container of independent OpenZL frames. The first
 five frames are fixed: a format header, the book's metadata, a table of every
 resource, the table of contents, and a table of heading anchors. Chapters
 follow as GitHub Flavored Markdown without raw HTML, and pictures as AVIF
-files stored without recompression. Consecutive chapters may share one
+files stored without recompression, or, for drawings, as static SVG
+documents. Consecutive chapters may share one
 frame, a *text block*, so that short chapters are compressed together. A book may also carry diagrams, described
 in Mermaid notation, and formulas, written in the notation of KaTeX; a
 chapter shows them the way it shows a picture. Markdown refers to pictures,
@@ -94,7 +95,7 @@ flowchart TD
     anc["4 · anchors<br/>resource, offset, name"]
     ch["text resources<br/>chapters in Markdown"]
     own["anchor table of a chapter<br/>offset, name"]
-    pic["picture resources<br/>AVIF files"]
+    pic["picture resources<br/>AVIF files and SVG drawings"]
     fig["diagram and formula resources<br/>Mermaid and KaTeX text"]
     meta -- "cover: a path" --> res
     ch -- "path of a link or picture" --> res
@@ -132,6 +133,7 @@ ch01.md
 ch02.md
 img/cover.avif
 img/fig-3.avif
+img/map.svg
 dia/route.mmd
 math/speed.tex
 ```
@@ -315,6 +317,32 @@ The train kept ![v = s / t](math/speed.tex) all the way.
 | 9 | 5 | `dia/route.mmd` | 0 | 0 |
 | 10 | 6 | `math/speed.tex` | 0 | 0 |
 
+### Vector pictures
+
+A drawing (a map, a scheme, a chart) may be stored as an SVG document
+instead of an AVIF file, so that it stays sharp at any size. A chapter shows
+it like any picture:
+
+```markdown
+![The line from the station to the harbour](img/map.svg)
+```
+
+The resource table says which of the two a path names: `kind` 2 is an AVIF
+file and `kind` 8 an SVG document. Both have a size, so a reader reserves the
+space before it decodes either; for a drawing it is the size at its natural
+scale, in CSS pixels.
+
+| row | kind | path | width | height |
+| ---: | ---: | --- | ---: | ---: |
+| 11 | 8 | `img/map.svg` | 480 | 320 |
+
+A vector picture is a static drawing: it has no scripts, no animation, no
+embedded HTML or raster pictures, and refers to nothing outside itself. A
+reader draws it the way a browser draws an SVG shown by an `<img>` element,
+running and fetching nothing, and a reader that cannot draw SVG shows the
+alternative text. The cover is always an AVIF picture
+([ADR-0013](adr/0013-vector-pictures.md)).
+
 ### Text blocks
 
 Each chapter compressed on its own starts with an empty window, and a short
@@ -389,15 +417,16 @@ flowchart TD
     tab --> out["Write the container"]
 ```
 
-1. Convert every picture to AVIF. This is the only lossy step and it happens
-   before anything is written to a frame.
+1. Convert every picture to AVIF, and every drawing either to AVIF or to a
+   static SVG document. This is the only lossy step and it happens before
+   anything is written to a frame.
 2. Normalise chapters to the Markdown dialect below and split them at
    top-level headings.
 3. Parse each chapter once to collect headings (for `toc` and `anchors`) and
    anchor definitions (for the chapter's anchor table), and to validate every
    link and picture reference.
 4. Write resources 0 to 4, then the cover, the chapters, the pictures, the
-   diagrams and the formulas. A chapter with anchor definitions is preceded
+   diagrams and the formulas. Vector pictures are pictures. A chapter with anchor definitions is preceded
    by its anchor table. Consecutive chapters, diagrams and formulas may be
    packed into text blocks.
 
@@ -572,7 +601,9 @@ Kinds 5 and 6 are part of version 1.0. They were added while 1.0 was still
 a draft ([ADR-0011](adr/0011-diagrams-and-formulas.md)). So are text blocks,
 `kind` 7 and the `length` column of `resources`
 ([ADR-0012](adr/0012-text-blocks.md)); a reader of an earlier draft rejects
-a file that has them.
+a file that has them. So is `kind` 8, a vector picture
+([ADR-0013](adr/0013-vector-pictures.md)), which a reader of an earlier
+draft skips like any unknown kind.
 
 ### Resource 1: `meta`
 
@@ -602,7 +633,7 @@ a file that has them.
 | `isbn` | 0 or more | ISBN-13 or ISBN-10, digits only. |
 | `genre` | 0 or more | One free-form genre or tag. |
 | `annotation` | 0 or 1 | Plain-text description; paragraphs are separated by an empty line. |
-| `cover` | 0 or 1 | `path` of a picture resource. |
+| `cover` | 0 or 1 | `path` of a picture resource of `kind` 2. |
 
 ### Resource 2: `resources`
 
@@ -628,6 +659,7 @@ records in the container directory plus the number of rows that a
 | 5 | Diagram | One serial output: text in Mermaid notation ([Diagram and formula resources](#diagram-and-formula-resources)). |
 | 6 | Formula | One serial output: text in the notation of KaTeX ([Diagram and formula resources](#diagram-and-formula-resources)). |
 | 7 | Text block | A table that holds the text of the rows after it ([Text blocks](#text-blocks-1)). |
+| 8 | Vector picture | One serial output: an SVG document ([Vector picture resources](#vector-picture-resources)). |
 
 - Rows 0 to 4 **MUST** have `kind` 0. No other row may have `kind` 0 in
   version 1.0.
@@ -637,7 +669,7 @@ records in the container directory plus the number of rows that a
 - A reader **MUST** skip a resource whose `kind` it does not know: it is not
   decoded, and references to it are treated as unresolved.
 - **Reading order** is the order of rows with `kind` 1.
-- `width` and `height` **MUST** be zero unless `kind` is 2.
+- `width` and `height` **MUST** be zero unless `kind` is 2 or 8.
 - `length` **MUST** be the decoded length in bytes of a resource that a text
   block holds, and zero in every other row. The column **MAY** be absent
   when no row has `kind` 7; a reader then reads it as zeros.
@@ -655,7 +687,8 @@ Rules for `path`:
 Writers **SHOULD** place the landmarks, when the book has any, at position 5,
 then the resource named by `cover`, then all text resources, each directly
 after its anchor table when it has one, then the remaining pictures, then
-the diagrams, then the formulas. A text block comes directly before the
+the diagrams, then the formulas. Pictures of `kind` 2 and 8 are pictures
+alike in this order. A text block comes directly before the
 first resource it holds, or before the anchor table of that resource. Apart from an anchor table and its chapter, and a
 text block and what it holds, readers **MUST NOT** depend on this order.
 
@@ -937,7 +970,7 @@ has processed escapes and entities, then:
 
 | Reference | Target | Fragment |
 | --- | --- | --- |
-| Picture `![alt](dest "title")` | `kind` 2, 5 or 6: a picture, a diagram or a formula | not allowed |
+| Picture `![alt](dest "title")` | `kind` 2, 5, 6 or 8: a picture, a diagram, a formula or a vector picture | not allowed |
 | Link `[text](dest)` | `kind` 1 | optional; **MUST** equal, byte for byte, the `name` of an `anchors` row of the target chapter or of a row of that chapter's [anchor table](#chapter-anchor-tables) |
 
 A link without a fragment leads to offset 0 of the target chapter.
@@ -959,8 +992,8 @@ alternative text and continue.
   baseline of its line.
 - A reader that cannot show a picture, a diagram or a formula **SHOULD**
   show its alternative text in its place.
-- Readers **SHOULD** reserve space for a picture from `width` and `height`
-  before decoding it.
+- Readers **SHOULD** reserve space for a picture of either kind from `width`
+  and `height` before decoding it.
 - Readers **MUST NOT** fetch any network resource while rendering, and
   **MUST NOT** open an external link without an action by the user.
 - Fonts, sizes, margins and alignment are chosen by the reader. The format
@@ -978,6 +1011,42 @@ A picture resource decodes to one serial output: a complete
   and mirror properties are applied.
 - Writers **SHOULD** use the OpenZL *store* graph: AVIF payloads are already
   entropy-coded and do not shrink.
+
+### Vector picture resources
+
+A vector picture resource (`kind` 8) decodes to one serial output: an
+[SVG](https://www.w3.org/TR/SVG2/) document.
+
+- The document **MUST** be encoded in UTF-8, and its root element **MUST**
+  be an `svg` element in the SVG namespace, `http://www.w3.org/2000/svg`.
+- `width` and `height` in `resources` **MUST** be non-zero. They are the size
+  of the drawing at its natural scale, in CSS pixels of 1/96 inch, in whole
+  pixels. A reader **SHOULD** scale the drawing into a box of that
+  proportion, as it scales a picture of `kind` 2.
+- Writers **SHOULD** store a static drawing only: no `script`,
+  `foreignObject` or animation elements (`animate`, `animateMotion`,
+  `animateTransform`, `set`), no `image` element, no event attribute
+  (`onclick` and the other `on…` attributes), and no reference, in an
+  `href` attribute, a `url()` or an `@import` of a style, that is not a
+  fragment of the same document (`#name`).
+- Writers **SHOULD** give the root element a `viewBox`, so that the drawing
+  scales, and **SHOULD NOT** depend on fonts that a reader may not have, for
+  example by drawing text as outlines.
+- Writers **SHOULD NOT** use the OpenZL *store* graph: an SVG document is
+  text, and the default graph makes it several times smaller.
+- Writers **SHOULD** end the `path` of a vector picture with `.svg`.
+- A vector picture is never held by a [text block](#text-blocks-1).
+
+Whatever a document holds, a reader draws it as a static picture: in the
+[secure static mode](https://www.w3.org/TR/svg-integration/#secure-static-mode)
+of SVG Integration.
+
+- A reader **MUST NOT** run a script, play an animation, follow a link or
+  fetch anything on behalf of a vector picture. A reference outside the
+  document draws nothing.
+- A reader **MAY** draw only a part of SVG, and **MAY** refuse a document
+  that would take more time or memory than it allows; for what it does not
+  draw it shows the alternative text of the reference.
 
 ### Diagram and formula resources
 
@@ -1062,7 +1131,7 @@ A reader **MUST** reject a file when:
 
 A reader **MUST NOT** reject a file because of unknown `meta` keys, unknown
 `kind` values, extra table columns, or errors confined to one text, picture,
-diagram or formula resource, to one text block, to one chapter anchor table
+diagram, formula or vector picture resource, to one text block, to one chapter anchor table
 or to the landmarks; it reports those where they are met. A text block that
 is not a table of the defined shape, or that breaks a **MUST** rule of its
 section, is an error of every resource it holds. A chapter anchor table that is not a table of the defined shape, or
@@ -1098,6 +1167,12 @@ A writer **MUST** produce files that satisfy every **MUST** in this document.
   **MUST** still validate paths before creating files.
 - **Picture decoders.** AVIF decoding is the largest attack surface a reader
   inherits; pictures are untrusted input to that decoder.
+- **SVG renderers.** A vector picture is untrusted XML. The format asks
+  writers for a static drawing, but nothing in the file proves one, so a
+  reader enforces the static mode itself: no script, no animation, no
+  fetch. A parser **MUST NOT** load an external DTD or entity, and a reader
+  bounds the size of the tree and the work of drawing it, against nested
+  `use` references and filters that multiply it.
 - **Diagram and formula renderers.** Their source is untrusted input as
   well. Both notations can name links and, in their original
   implementations, scripts and remote pictures; a reader acts on none of
@@ -1161,6 +1236,7 @@ trade-off and the consequences.
 | A line is named by a link reference definition in its chapter | `{#id}` attributes; names given to the writer apart from the text | [ADR-0009](adr/0009-anchor-definitions.md) |
 | Landmarks in an optional table of their own | A sixth fixed resource; keys of `meta` | [ADR-0010](adr/0010-landmarks.md) |
 | Diagrams and formulas as resources of their own kinds, shown like pictures | ` ```mermaid ` fences and `$…$` in the dialect; pictures only | [ADR-0011](adr/0011-diagrams-and-formulas.md) |
+| Drawings as SVG documents of their own kind, in a static profile | SVG under `kind` 2; drawings drawn as AVIF; a vector format of its own | [ADR-0013](adr/0013-vector-pictures.md) |
 
 ## Prior art
 
@@ -1197,6 +1273,9 @@ trade-off and the consequences.
 - **Anchor definitions.** The rule that tells an anchor definition from any
   other link reference definition, and what happens to a repeated name, are
   proposals of [ADR-0009](adr/0009-anchor-definitions.md).
+- **Vector pictures.** The code 8, the size in CSS pixels, the static
+  profile as a **SHOULD** for writers, and the cover that stays AVIF are
+  proposals of [ADR-0013](adr/0013-vector-pictures.md).
 
 ## Future possibilities
 

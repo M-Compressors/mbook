@@ -1,5 +1,8 @@
 //! The pictures of a draft on their way into the book: each is stored once,
-//! when a chapter first shows it, and gets its path in that order.
+//! when a chapter first shows it, and gets its path in that order. A raster
+//! picture becomes an AVIF file, `img/0001.avif`; an SVG document stays a
+//! drawing, `img/0002.svg`, unless the options say otherwise. The cover is
+//! always AVIF.
 //!
 //! With the `rayon` feature the pictures the chapters show are encoded
 //! beforehand, on all cores at once ([`Pictures::prepare`]); storing then
@@ -7,7 +10,7 @@
 
 use crate::draft::{PictureData, SourcePicture};
 use crate::options::ConvertOptions;
-use crate::picture;
+use crate::picture::{self, Stored};
 use mbook::Book;
 use std::collections::HashMap;
 #[cfg(parallel_pictures)]
@@ -62,10 +65,10 @@ pub(crate) struct Pictures<'a> {
     by_content: HashMap<&'a [u8], String>,
     /// How many pictures got a numbered path.
     count: usize,
-    /// The AVIF files encoded ahead of their first use; `None` for a picture
-    /// that cannot be encoded.
+    /// The pictures converted ahead of their first use; `None` for a
+    /// picture that cannot be stored.
     #[cfg(parallel_pictures)]
-    ready: HashMap<Key<'a>, Option<Vec<u8>>>,
+    ready: HashMap<Key<'a>, Option<Stored>>,
 }
 
 impl<'a> Pictures<'a> {
@@ -129,8 +132,8 @@ impl<'a> Pictures<'a> {
             let encoded: Vec<_> = work[run]
                 .par_iter()
                 .map(|&(key, data)| {
-                    let avif = picture::to_avif(data, options.pictures, &options.limits);
-                    (key, avif)
+                    let stored = picture::convert(data, options.pictures, &options.limits);
+                    (key, stored)
                 })
                 .collect();
             self.ready.extend(encoded);
@@ -169,21 +172,34 @@ impl<'a> Pictures<'a> {
         path
     }
 
-    /// The AVIF file of a picture: the one prepared for it, or else one
-    /// encoded now.
+    /// A picture as the book stores it: the one prepared for it, or else one
+    /// converted now. A cover is an AVIF file even when the picture was
+    /// prepared as a drawing.
     #[cfg_attr(
         not(parallel_pictures),
         expect(unused_variables, reason = "the name finds a prepared picture")
     )]
-    fn avif(&mut self, name: &'a str, data: &'a PictureData) -> Option<Vec<u8>> {
+    fn converted(
+        &mut self,
+        name: &'a str,
+        data: &'a PictureData,
+        as_cover: bool,
+    ) -> Option<Stored> {
         #[cfg(parallel_pictures)]
         if let Some(prepared) = self.ready.remove(&Key::of(name, data)) {
-            return prepared;
+            let drawing = matches!(prepared, Some(Stored::Svg(..)));
+            if !(drawing && as_cover) {
+                return prepared;
+            }
         }
-        picture::to_avif(data, self.options.pictures, &self.options.limits)
+        let options = self.options;
+        if as_cover {
+            return picture::to_avif(data, options.pictures, &options.limits).map(Stored::Avif);
+        }
+        picture::convert(data, options.pictures, &options.limits)
     }
 
-    /// Encodes a picture and adds it to the book. `mbook` has the last
+    /// Converts a picture and adds it to the book. `mbook` has the last
     /// word on whether the result is a picture it can store.
     fn encode(
         &mut self,
@@ -192,16 +208,16 @@ impl<'a> Pictures<'a> {
         data: &'a PictureData,
         as_cover: bool,
     ) -> Option<String> {
-        let avif = self.avif(name, data)?;
+        let stored = self.converted(name, data, as_cover)?;
         let path = if as_cover {
             COVER.to_owned()
         } else {
-            format!("img/{:04}.avif", self.count + 1)
+            format!("img/{:04}.{}", self.count + 1, stored.extension())
         };
-        let added = if as_cover {
-            book.set_cover(path.as_str(), avif)
-        } else {
-            book.add_picture(path.as_str(), avif)
+        let added = match stored {
+            Stored::Avif(avif) if as_cover => book.set_cover(path.as_str(), avif),
+            Stored::Avif(avif) => book.add_picture(path.as_str(), avif),
+            Stored::Svg(svg, size) => book.add_svg(path.as_str(), svg, size),
         };
         added.ok()?;
         self.count += usize::from(!as_cover);
@@ -236,7 +252,7 @@ mod tests {
     use crate::options::ConvertOptions;
     use crate::picture;
     use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
-    use mbook::Book;
+    use mbook::{Book, PictureFormat};
     use std::io::Cursor;
 
     /// A PNG file of one colour.
@@ -318,7 +334,7 @@ mod tests {
         let mut store = Pictures::new(&pictures, &options);
         store.prepare(["a.png", "b.png", "c.png"]);
         for source in &pictures {
-            let alone = picture::to_avif(&source.data, options.pictures, &options.limits);
+            let alone = picture::convert(&source.data, options.pictures, &options.limits);
             assert_eq!(store.ready[&Key::of(&source.name, &source.data)], alone);
         }
     }
@@ -390,6 +406,47 @@ mod tests {
             Some("img/0001.avif")
         );
         assert_eq!(store.ready.len(), 1);
+    }
+
+    /// An SVG document that stays a drawing.
+    fn drawing() -> Vec<u8> {
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 6\">\
+          <rect width=\"8\" height=\"6\"/></svg>"
+            .to_vec()
+    }
+
+    #[test]
+    fn a_drawing_gets_an_svg_path_and_a_cover_is_drawn_as_avif() {
+        let pictures = sources(&[("a.svg", drawing()), ("c.svg", drawing().repeat(1))]);
+        let options = ConvertOptions::default();
+        let mut store = Pictures::new(&pictures, &options);
+        store.prepare(["a.svg", "c.svg"]);
+        let mut book = Book::new("T", "en").unwrap();
+        assert!(store.store_cover(&mut book, "c.svg"));
+        assert_eq!(book.meta().cover(), Some("img/cover.avif"));
+        let formats: Vec<_> = book.pictures().iter().map(mbook::Picture::format).collect();
+        assert_eq!(formats, [PictureFormat::Avif]);
+        assert_eq!(
+            store.path(&mut book, "a.svg").as_deref(),
+            Some("img/cover.avif")
+        );
+    }
+
+    #[test]
+    fn a_drawing_shown_by_a_chapter_keeps_its_format() {
+        let pictures = sources(&[("a.svg", drawing()), ("b.png", png(1))]);
+        let options = ConvertOptions::default();
+        let mut store = Pictures::new(&pictures, &options);
+        store.prepare(["a.svg"]);
+        let mut book = Book::new("T", "en").unwrap();
+        assert_eq!(
+            store.path(&mut book, "a.svg").as_deref(),
+            Some("img/0001.svg")
+        );
+        assert_eq!(
+            store.path(&mut book, "b.png").as_deref(),
+            Some("img/0002.avif")
+        );
     }
 
     #[test]

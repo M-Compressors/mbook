@@ -195,8 +195,8 @@ async fn answer(
         } => {
             let key = key(&book, cx)?;
             let mut answer = run(key, Op::Picture(PathArgs { path }), cx).await?;
-            let avif = answer.avif.take().unwrap_or_default();
-            answer.png = Some(compute::spawn(move || pictures::png(&avif, max_size)).await?);
+            let picture = answer.picture.take().unwrap_or_default();
+            answer.png = Some(compute::spawn(move || pictures::png(&picture, max_size)).await?);
             Ok(answer)
         }
         Request::Discard { book } => {

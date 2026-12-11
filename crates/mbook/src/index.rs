@@ -17,7 +17,7 @@ use crate::path;
 use crate::tables::{self, AnchorRow, LandmarkRow, ResourceRow, Tables, TocRow};
 use crate::types::{
     Anchor, ChapterEntry, Destination, DiagramEntry, FormulaEntry, LandmarkEntry, PictureEntry,
-    Position, Resource, ResourceKind, Size, TocEntry, Version,
+    PictureFormat, Position, Resource, ResourceKind, Size, TocEntry, Version,
 };
 use mopenzl::TypedOutput;
 use std::collections::HashSet;
@@ -33,7 +33,7 @@ pub(crate) struct Index {
     rows: Vec<Row>,
     /// Numbers of text resources, in reading order.
     chapters: Vec<u32>,
-    /// Numbers of picture resources, in file order.
+    /// Numbers of picture resources of both formats, in file order.
     pictures: Vec<u32>,
     /// Numbers of diagram resources, in file order.
     diagrams: Vec<u32>,
@@ -175,17 +175,17 @@ impl Index {
     pub(crate) fn build(version: Version, tables: Tables, decoded_lens: &[u64]) -> Result<Self> {
         let (rows, blocks) = rows(tables.resources, decoded_lens)?;
         let by_path = by_path(&rows)?;
-        let numbers_of = |kind| {
+        let numbers_of = |wanted: fn(ResourceKind) -> bool| {
             (0u32..)
                 .zip(&rows)
-                .filter(move |(_, row)| row.kind == kind)
+                .filter(move |(_, row)| wanted(row.kind))
                 .map(|(number, _)| number)
                 .collect::<Vec<_>>()
         };
-        let chapters = numbers_of(ResourceKind::Text);
-        let pictures = numbers_of(ResourceKind::Picture);
-        let diagrams = numbers_of(ResourceKind::Diagram);
-        let formulas = numbers_of(ResourceKind::Formula);
+        let chapters = numbers_of(|kind| kind == ResourceKind::Text);
+        let pictures = numbers_of(|kind| picture_format(kind).is_some());
+        let diagrams = numbers_of(|kind| kind == ResourceKind::Diagram);
+        let formulas = numbers_of(|kind| kind == ResourceKind::Formula);
         let meta = Meta::from_rows(tables.meta).map_err(|error| {
             let reason = match error {
                 MetaError::InvalidKey(_) => "a key is not valid",
@@ -496,7 +496,7 @@ impl Index {
             number,
             kind: row.kind,
             path: &row.path,
-            size: (row.kind == ResourceKind::Picture).then_some(row.size),
+            size: picture_format(row.kind).map(|_| row.size),
             decoded_len: row.decoded_len,
         })
     }
@@ -506,7 +506,7 @@ impl Index {
     }
 
     pub(crate) fn picture_id(&self, number: u32) -> Option<PictureId> {
-        (self.row(number)?.kind == ResourceKind::Picture).then(|| PictureId::new(number))
+        picture_format(self.row(number)?.kind).map(|_| PictureId::new(number))
     }
 
     pub(crate) fn diagram_id(&self, number: u32) -> Option<DiagramId> {
@@ -580,6 +580,7 @@ impl Index {
                 row.kind,
                 ResourceKind::Text
                     | ResourceKind::Picture
+                    | ResourceKind::VectorPicture
                     | ResourceKind::Diagram
                     | ResourceKind::Formula
                     | ResourceKind::ChapterAnchors
@@ -695,6 +696,9 @@ impl Index {
         PictureEntry {
             id: PictureId::new(number),
             path: self.path_of(number),
+            format: row
+                .and_then(|row| picture_format(row.kind))
+                .unwrap_or(PictureFormat::Avif),
             size: row.map_or(
                 Size {
                     width: 0,
@@ -704,6 +708,16 @@ impl Index {
             ),
             decoded_len: row.map_or(0, |row| row.decoded_len),
         }
+    }
+}
+
+/// The format of a picture of this kind; `None` for a kind that is not a
+/// picture.
+fn picture_format(kind: ResourceKind) -> Option<PictureFormat> {
+    match kind {
+        ResourceKind::Picture => Some(PictureFormat::Avif),
+        ResourceKind::VectorPicture => Some(PictureFormat::Svg),
+        _ => None,
     }
 }
 
@@ -836,7 +850,7 @@ fn check_row(number: u32, row: &ResourceRow) -> Result<ResourceKind> {
     if has_path && path::validate(&row.path).is_err() {
         return Err(malformed(RESOURCES, "a path is not valid"));
     }
-    if kind != ResourceKind::Picture && (row.width, row.height) != (0, 0) {
+    if picture_format(kind).is_none() && (row.width, row.height) != (0, 0) {
         return Err(malformed(
             RESOURCES,
             "a row that is not a picture has a size",

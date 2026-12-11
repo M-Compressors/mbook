@@ -62,9 +62,11 @@ pub enum Error {
     /// The text of a chapter cannot be stored.
     #[error("invalid chapter text")]
     InvalidText(#[from] TextError),
-    /// The bytes given for a picture are not a usable AVIF file.
+    /// The bytes given for a picture are not a usable AVIF file, or an SVG
+    /// document is empty or has no size.
     #[error("invalid picture: {0}")]
     InvalidPicture(&'static str),
+
     /// The source given for a diagram cannot be stored.
     #[error("invalid diagram")]
     InvalidDiagram(#[source] SourceError),
@@ -270,8 +272,8 @@ pub enum ProblemKind {
     /// The chapter contains raw HTML.
     #[error("raw HTML is not allowed")]
     RawHtml,
-    /// The `cover` key names no picture of the book.
-    #[error("the cover is not a picture of the book")]
+    /// The `cover` key names no AVIF picture of the book.
+    #[error("the cover is not an AVIF picture of the book")]
     MissingCover,
     /// A chapter, a diagram or a formula holds a character the format does
     /// not allow: a byte order mark at its start, or a control character
@@ -507,7 +509,10 @@ mod tests {
             offset: None,
             kind: ProblemKind::MissingCover,
         };
-        assert_eq!(whole.to_string(), "the cover is not a picture of the book");
+        assert_eq!(
+            whole.to_string(),
+            "the cover is not an AVIF picture of the book"
+        );
     }
 
     #[test]

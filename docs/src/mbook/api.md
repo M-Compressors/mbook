@@ -9,7 +9,7 @@ documentation, with an example for every call, is on
 
 ```rust
 pub struct ChapterId(/* private */);         // a resource of kind 1
-pub struct PictureId(/* private */);         // a resource of kind 2
+pub struct PictureId(/* private */);         // a resource of kind 2 or 8
 pub struct DiagramId(/* private */);         // a resource of kind 5
 pub struct FormulaId(/* private */);         // a resource of kind 6
 impl ChapterId { pub fn number(self) -> u32; }   // its number in the file
@@ -18,6 +18,7 @@ impl DiagramId { pub fn number(self) -> u32; }
 impl FormulaId { pub fn number(self) -> u32; }
 
 pub struct Size { pub width: u32, pub height: u32 }
+pub enum PictureFormat { Avif, Svg }          // non-exhaustive; kind 2 and kind 8
 pub struct Position { pub chapter: ChapterId, pub offset: u32 }
 pub struct Version { pub major: u8, pub minor: u8 }
 
@@ -29,6 +30,7 @@ pub struct ChapterEntry<'a> {
 pub struct PictureEntry<'a> {
     pub id: PictureId,
     pub path: &'a str,
+    pub format: PictureFormat,
     pub size: Size,
     pub decoded_len: u64,
 }
@@ -50,7 +52,7 @@ pub enum Destination {
 // The raw resource table, for tools that list a file.
 pub enum ResourceKind {                      // non-exhaustive
     Service, Text, Picture, ChapterAnchors, Landmarks, Diagram, Formula, TextBlock,
-    Unknown(u8),
+    VectorPicture, Unknown(u8),
 }
 pub struct Resource<'a> {
     pub number: u32,
@@ -66,7 +68,8 @@ pub fn is_mbook(prefix: &[u8]) -> bool;
 
 - The four id types are `Copy`, ordered and hashable. They have no public
   constructor: an id is obtained from a `BookReader`, which hands out a
-  `ChapterId` only for a text resource, a `PictureId` only for a picture, a
+  `ChapterId` only for a text resource, a `PictureId` only for a picture of
+  either format, a
   `DiagramId` only for a diagram and a `FormulaId` only for a formula.
 - An id is a number inside one file. It is not stable across re-packings of a
   book; the stable name of a resource is its path.
@@ -145,7 +148,7 @@ impl<R: Read + Seek> BookReader<R> {
     pub fn find_picture(&self, path: &str) -> Option<PictureEntry<'_>>;
     pub fn find_diagram(&self, path: &str) -> Option<DiagramEntry<'_>>;
     pub fn find_formula(&self, path: &str) -> Option<FormulaEntry<'_>>;
-    pub fn cover(&self) -> Option<PictureEntry<'_>>;
+    pub fn cover(&self) -> Option<PictureEntry<'_>>;            // AVIF only
     pub fn chapter_id(&self, number: u32) -> Option<ChapterId>;     // checked
     pub fn picture_id(&self, number: u32) -> Option<PictureId>;     // checked
     pub fn diagram_id(&self, number: u32) -> Option<DiagramId>;     // checked
@@ -257,6 +260,8 @@ impl Book {
     pub fn picture(&self, path: &str) -> Option<&Picture>;
     pub fn add_picture(&mut self, path: impl Into<String>, avif: impl Into<Vec<u8>>)
         -> Result<&Picture>;
+    pub fn add_svg(&mut self, path: impl Into<String>, svg: impl Into<String>,
+        size: Size) -> Result<&Picture>;                     // a vector picture
     pub fn remove_picture(&mut self, path: &str) -> Option<Picture>;
     pub fn set_cover(&mut self, path: impl Into<String>, avif: impl Into<Vec<u8>>)
         -> Result<&Picture>;                                 // add_picture + meta cover
@@ -292,6 +297,7 @@ impl Chapter {
 
 impl Picture {
     pub fn path(&self) -> &str;
+    pub fn format(&self) -> PictureFormat;
     pub fn size(&self) -> Size;
     pub fn data(&self) -> &[u8];
 }
@@ -418,12 +424,13 @@ without them gets no table.
 
 | Rule of RFC 0001 | Checked by | Reported as |
 | --- | --- | --- |
-| Path syntax, path uniqueness | `add_chapter`, `insert_chapter`, `add_picture`, `set_cover` | `Error::InvalidPath`, `Error::DuplicatePath` |
+| Path syntax, path uniqueness | `add_chapter`, `insert_chapter`, `add_picture`, `add_svg`, `set_cover` | `Error::InvalidPath`, `Error::DuplicatePath` |
 | A position in the reading order exists | `insert_chapter`, `move_chapter` | `Error::IndexOutOfRange` |
 | The chapter to move exists | `move_chapter` | `Error::NoSuchPath` |
 | Text encoding: no control characters other than line feed and tab | `add_chapter`, `insert_chapter`, `set_text`, after normalising | `Error::InvalidText`, with the byte offset |
 | The same rule, for a chapter that was loaded and never replaced | `check`, `write` | `Problems` |
-| The picture is an AVIF file with a primary item | `add_picture` | `Error::InvalidPicture` |
+| The picture is an AVIF file with a primary item | `add_picture`, `set_cover` | `Error::InvalidPicture` |
+| A vector picture is not empty and has a size of at least one pixel each way | `add_svg` | `Error::InvalidPicture` |
 | The source of a diagram or a formula: the encoding of a chapter, and not empty | `add_diagram`, `add_formula`, `set_source`, after normalising | `Error::InvalidDiagram`, `Error::InvalidFormula`, with a `SourceError` as its source |
 | The same rules, for a diagram or a formula that was loaded and never replaced | `check`, `write` | `Problems`, with the path of the diagram or the formula |
 | `meta` key syntax and counts | `Meta` setters | `Error::InvalidMeta` |
@@ -431,7 +438,7 @@ without them gets no table.
 | Every landmark leads to a chapter or to an anchor of it | `check`, `write` | `Problems` |
 | No raw HTML, allowed URI schemes | `check`, `write` | `Problems` |
 | Every link and picture reference resolves, a fragment against the anchors of headings and the extra anchors of its chapter; a picture reference names a picture, a diagram or a formula | `check`, `write` | `Problems` |
-| `cover` names a picture | `check`, `write` | `Problems` |
+| `cover` names an AVIF picture | `check`, `write` | `Problems` |
 | Contents entries resolve; levels form a tree | `check`, `write` | `Problems` |
 
 - `write` runs `check` first and writes nothing if it fails.

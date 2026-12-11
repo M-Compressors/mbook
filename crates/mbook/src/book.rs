@@ -3,7 +3,7 @@
 #[cfg(feature = "write")]
 use crate::error::{Error, LandmarkError, Result, SourceError};
 use crate::meta::Meta;
-use crate::types::{Anchor, Size};
+use crate::types::{Anchor, PictureFormat, Size};
 #[cfg(feature = "write")]
 use crate::{analysis, avif, path, text};
 use std::collections::HashMap;
@@ -100,10 +100,14 @@ pub struct Chapter {
     extra_anchors: Vec<Anchor>,
 }
 
-/// One picture of a [`Book`]: a path and an AVIF file.
+/// One picture of a [`Book`]: a path and an AVIF file or an SVG document.
+///
+/// A chapter shows a picture of either format the same way, by its path:
+/// `![The pond](img/pond.avif)`, `![The route](img/route.svg)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     path: String,
+    format: PictureFormat,
     size: Size,
     data: Vec<u8>,
 }
@@ -372,9 +376,31 @@ fn stored(text: String) -> Result<(String, Vec<Anchor>, Vec<Anchor>)> {
 impl Picture {
     /// Reads the pixel size from the AVIF file.
     #[cfg(feature = "write")]
-    fn new(path: String, data: Vec<u8>) -> Result<Self> {
+    fn avif(path: String, data: Vec<u8>) -> Result<Self> {
         let size = avif::displayed_size(&data).map_err(Error::InvalidPicture)?;
-        Ok(Self { path, size, data })
+        Ok(Self {
+            path,
+            format: PictureFormat::Avif,
+            size,
+            data,
+        })
+    }
+
+    /// Keeps an SVG document with the size its writer gives it.
+    #[cfg(feature = "write")]
+    fn svg(path: String, svg: String, size: Size) -> Result<Self> {
+        if svg.trim().is_empty() {
+            return Err(Error::InvalidPicture("the SVG document is empty"));
+        }
+        if size.width == 0 || size.height == 0 {
+            return Err(Error::InvalidPicture("an SVG picture needs a size"));
+        }
+        Ok(Self {
+            path,
+            format: PictureFormat::Svg,
+            size,
+            data: svg.into_bytes(),
+        })
     }
 
     /// The path of the picture inside the book.
@@ -383,13 +409,20 @@ impl Picture {
         &self.path
     }
 
-    /// The size in pixels, as displayed.
+    /// Whether the picture is an AVIF file or an SVG document.
+    #[must_use]
+    pub fn format(&self) -> PictureFormat {
+        self.format
+    }
+
+    /// The size in pixels, as displayed. For an SVG document, the size of the
+    /// drawing at its natural scale, as its writer gave it.
     #[must_use]
     pub fn size(&self) -> Size {
         self.size
     }
 
-    /// The AVIF file.
+    /// The AVIF file, or the SVG document as UTF-8.
     #[must_use]
     pub fn data(&self) -> &[u8] {
         &self.data
@@ -746,6 +779,8 @@ impl Book {
 
     /// Adds a picture. The pixel size is read from the AVIF file.
     ///
+    /// An SVG drawing is added with [`add_svg`](Self::add_svg).
+    ///
     /// # Errors
     ///
     /// The path is not valid or is already used, or the bytes are not an AVIF
@@ -756,7 +791,51 @@ impl Book {
         avif: impl Into<Vec<u8>>,
     ) -> Result<&Picture> {
         let path = self.free_path(path.into())?;
-        let picture = Picture::new(path, avif.into())?;
+        let picture = Picture::avif(path, avif.into())?;
+        Ok(self.place_picture(picture))
+    }
+
+    /// Adds a vector picture: an SVG document, shown at `size`.
+    ///
+    /// The document is stored as it is given; nothing here parses it. Its
+    /// writer gives the size of the drawing at its natural scale, in CSS
+    /// pixels, which a reading application lays the page out with before it
+    /// draws it. RFC 0001 asks for a static drawing that needs nothing from
+    /// outside itself: no scripts, no embedded HTML or raster pictures, no
+    /// animation, and no reference that is not a fragment of the document.
+    /// `mbook-converter` writes one with `usvg`. Whatever a document holds,
+    /// a reading application draws it as a static picture and runs or
+    /// fetches nothing for it.
+    ///
+    /// # Errors
+    ///
+    /// The path is not valid or is already used; the document is empty; the
+    /// width or the height is zero.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mbook::{PictureFormat, Size};
+    ///
+    /// let mut book = mbook::Book::new("The Example", "en")?;
+    /// let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90">
+    ///   <circle cx="80" cy="45" r="40" fill="#c33"/>
+    /// </svg>"##;
+    /// let size = Size { width: 160, height: 90 };
+    /// let picture = book.add_svg("img/sun.svg", svg, size)?;
+    /// assert_eq!(picture.format(), PictureFormat::Svg);
+    /// book.add_chapter("ch01.md", "![The sun](img/sun.svg)\n")?;
+    /// assert!(book.check().is_ok());
+    /// # Ok::<(), mbook::Error>(())
+    /// ```
+    pub fn add_svg(
+        &mut self,
+        path: impl Into<String>,
+        svg: impl Into<String>,
+        size: Size,
+    ) -> Result<&Picture> {
+        let path = self.free_path(path.into())?;
+        let picture = Picture::svg(path, svg.into(), size)?;
         Ok(self.place_picture(picture))
     }
 
@@ -884,7 +963,7 @@ impl Book {
         Some(formula)
     }
 
-    /// Adds a picture and makes it the cover.
+    /// Adds a picture and makes it the cover. A cover is an AVIF file.
     ///
     /// A picture that was the cover before stays in the book.
     ///
@@ -897,7 +976,7 @@ impl Book {
         avif: impl Into<Vec<u8>>,
     ) -> Result<&Picture> {
         let path = self.free_path(path.into())?;
-        let picture = Picture::new(path.clone(), avif.into())?;
+        let picture = Picture::avif(path.clone(), avif.into())?;
         self.meta.set_cover(path)?;
         Ok(self.place_picture(picture))
     }
@@ -971,7 +1050,7 @@ impl Book {
 mod tests {
     use super::{Book, Chapter, Diagram, Formula, Landmark, Picture, Toc, TocItem};
     use crate::error::{Error, LandmarkError, PathError, SourceError};
-    use crate::types::Size;
+    use crate::types::{PictureFormat, Size};
 
     /// A chapter with one heading and two paragraphs, the first of them
     /// named.
@@ -1047,6 +1126,7 @@ mod tests {
     fn picture(path: &str) -> Picture {
         Picture {
             path: path.to_owned(),
+            format: PictureFormat::Avif,
             size: Size {
                 width: 1,
                 height: 1,

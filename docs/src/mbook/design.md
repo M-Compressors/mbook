@@ -46,7 +46,8 @@ file format itself are the [decision records](../rfcs/adr/overview.md).
   | `avif-parse` 2 | Needs Rust 1.90, above the minimum of this crate, and is MPL-2.0. |
   | `zenavif-parse` 0.6 | Gives the right size on the test files, but is MPL-2.0 and brings about 25 crates for three properties. The format author decided on 2026-11-21 to keep the code of this crate. |
 
-  No image decoder is linked.
+  No image decoder is linked, and no XML parser: a vector picture is stored
+  as the text it is given, with the size its writer gives.
 
 ## Required from mopenzl
 
@@ -132,6 +133,10 @@ three plain fields.
 | Default of text blocks | On | Off | Decided by the format author on 2026-12-10, accepting that earlier readers refuse such files. |
 | Reading a chapter of a block | The reader keeps the last block it decoded | Decoding the block for every chapter; keeping every block | Reading in order decodes each block once, and memory stays bounded by one resource. |
 | A chapter larger than a block | A block of its own | A frame of its own | A block holds the run of rows after it, so a chapter between two blocks would be held by the first. |
+| Vector pictures in the API | One `Picture` type with a `PictureFormat`, the same `PictureId` and `Destination::Picture` for both formats | A `VectorPicture` type with ids and calls of its own, as for diagrams | A renderer reserves space and draws a picture of either format the same way; only its decoder differs. Two types would double the calls of `Book` and `BookReader` for one more `match`. |
+| Adding a vector picture | `add_svg(path, svg, size)`, the size given by the caller | `add_picture` detecting SVG and reading its size | Reading the size needs an XML parser and the length rules of CSS; the tool that writes the document (`mbook-converter` with `usvg`) knows the size already. |
+| Checking an SVG document | Not done: the document is stored as it is given | An allowlist of elements and attributes checked with `roxmltree` and `svgtypes` | Implemented first and removed, at the request of the format author: two dependencies and an XML parser in every writer for a rule the converter already meets, since `usvg` writes only static drawings. RFC 0001 makes the static profile a **SHOULD** for writers and puts its enforcement on the reader. |
+| A vector cover | Refused; the cover is AVIF | Allowed | A library or a shop lists covers as thumbnails, which every reader can decode from AVIF. Proposed in [ADR-0013](../rfcs/adr/0013-vector-pictures.md). |
 
 ## Prior art
 
@@ -175,6 +180,9 @@ Still *proposed*, and not confirmed by the format author:
 - the names `Landmark`, `LandmarkEntry`, `landmarks`, `set_landmarks` and
   `read_landmarks`;
 - that a contents item cannot lead to an extra anchor.
+- the names `PictureFormat`, `Picture::format`, `PictureEntry::format`,
+  `ResourceKind::VectorPicture` and `Book::add_svg`, and every format detail
+  of [ADR-0013](../rfcs/adr/0013-vector-pictures.md).
 
 ## Future possibilities
 

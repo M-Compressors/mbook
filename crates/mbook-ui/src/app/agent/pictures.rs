@@ -3,17 +3,16 @@
 
 use std::io::Cursor;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::{ImageFormat, RgbaImage};
 use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::{self, fontdb};
+use resvg::usvg;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::entities::picture::{EncodeOptions, PictureError, decode_avif, encode_avif};
+use crate::entities::picture::{EncodeOptions, PictureError, decode_picture, encode_avif, fonts};
 use crate::features::edit_book::agent::error::AgentError;
 
 /// The largest file that is read.
@@ -106,16 +105,6 @@ fn picture_error(error: &PictureError) -> AgentError {
     AgentError::InvalidPicture(crate::features::edit_book::agent::error::chain(error))
 }
 
-/// The fonts SVG text is drawn with: those of the system.
-fn fonts() -> Arc<fontdb::Database> {
-    static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
-    Arc::clone(FONTS.get_or_init(|| {
-        let mut fonts = fontdb::Database::new();
-        fonts.load_system_fonts();
-        Arc::new(fonts)
-    }))
-}
-
 /// An SVG document drawn at its own size as PNG, smaller when a side is
 /// larger than 8192 pixels.
 fn svg_png(svg: &str) -> Result<Vec<u8>, AgentError> {
@@ -143,9 +132,10 @@ fn svg_png(svg: &str) -> Result<Vec<u8>, AgentError> {
         .map_err(|error| AgentError::InvalidPicture(error.to_string()))
 }
 
-/// An AVIF picture as PNG, no larger than `max_side` on either side.
-pub(crate) fn png(avif: &[u8], max_side: u32) -> Result<Vec<u8>, AgentError> {
-    let bitmap = decode_avif(avif, EncodeOptions::default().max_pixels)
+/// A picture of a book, an AVIF file or an SVG document, as PNG, no larger
+/// than `max_side` on either side.
+pub(crate) fn png(picture: &[u8], max_side: u32) -> Result<Vec<u8>, AgentError> {
+    let bitmap = decode_picture(picture, EncodeOptions::default().max_pixels)
         .map_err(|error| picture_error(&error))?;
     let max_side = max_side.clamp(1, MAX_VIEW);
     let (width, height) = (bitmap.width(), bitmap.height());
@@ -255,6 +245,12 @@ mod tests {
             encode(&svg, Encoding::default()).map_err(|e| e.code()),
             Err("invalid_picture")
         );
+    }
+
+    #[test]
+    fn a_vector_picture_of_a_book_is_given_as_png() {
+        assert_eq!(size(&png(SVG.as_bytes(), 1024).unwrap()), (40, 20));
+        assert_eq!(size(&png(SVG.as_bytes(), 10).unwrap()), (10, 5));
     }
 
     #[test]

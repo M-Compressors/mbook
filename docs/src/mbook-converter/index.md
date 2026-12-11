@@ -22,7 +22,7 @@ Each import format has a Cargo feature enabled by default. The optional
 for EPUB, and so on); this crate adds what is a rule of mbook: which chapter
 a piece of text belongs to, what a link or a picture is called after
 conversion, what the Markdown dialect allows, and that every picture becomes
-AVIF.
+AVIF, or, when it is a drawing, a static SVG document.
 
 [What is implemented](conversion.md#what-is-implemented) lists, format by
 format, what the crate does not do yet.

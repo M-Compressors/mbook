@@ -19,12 +19,30 @@ impl fmt::Display for Version {
 }
 
 /// The size of a picture in pixels, as displayed.
+///
+/// For a vector picture it is the size the drawing has at its natural
+/// scale, in CSS pixels of which an inch holds 96.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Size {
     /// Width in pixels.
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
+}
+
+/// How a picture is stored: as a raster AVIF file or as an SVG drawing.
+///
+/// Both are pictures: a chapter shows them the same way, by path, and the
+/// resource table gives the size of both. Only the decoder differs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PictureFormat {
+    /// An AVIF file: pixels.
+    Avif,
+    /// An SVG document: a drawing that is scaled without losing sharpness.
+    /// It draws without anything from outside itself (RFC 0001, "Vector
+    /// picture resources").
+    Svg,
 }
 
 /// A place inside a chapter.
@@ -54,9 +72,11 @@ pub struct PictureEntry<'a> {
     pub id: PictureId,
     /// The path of the picture inside the book.
     pub path: &'a str,
+    /// Whether the picture is an AVIF file or an SVG document.
+    pub format: PictureFormat,
     /// The size in pixels, known without decoding the picture.
     pub size: Size,
-    /// The length of the AVIF file in bytes.
+    /// The length of the AVIF file or of the SVG document in bytes.
     pub decoded_len: u64,
 }
 
@@ -148,7 +168,7 @@ pub enum ResourceKind {
     Service,
     /// A chapter.
     Text,
-    /// A picture.
+    /// A picture stored as an AVIF file.
     Picture,
     /// The anchor table of the chapter that follows it.
     ChapterAnchors,
@@ -161,6 +181,8 @@ pub enum ResourceKind {
     /// A text block: the text of the chapters, diagrams and formulas after
     /// it, stored and compressed together.
     TextBlock,
+    /// A picture stored as an SVG document.
+    VectorPicture,
     /// A kind defined by a later minor version of the format.
     Unknown(u8),
 }
@@ -176,6 +198,7 @@ impl From<u8> for ResourceKind {
             5 => Self::Diagram,
             6 => Self::Formula,
             7 => Self::TextBlock,
+            8 => Self::VectorPicture,
             other => Self::Unknown(other),
         }
     }
@@ -193,7 +216,7 @@ pub struct Resource<'a> {
     pub kind: ResourceKind,
     /// The path; empty for service resources, anchor tables and landmarks.
     pub path: &'a str,
-    /// The size in pixels; pictures only.
+    /// The size in pixels; pictures only, of both formats.
     pub size: Option<Size>,
     /// The decoded length in bytes.
     pub decoded_len: u64,
