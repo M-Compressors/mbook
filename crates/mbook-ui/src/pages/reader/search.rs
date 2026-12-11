@@ -68,7 +68,7 @@ impl ReaderPage {
         }
     }
 
-    fn search_book(&mut self, step: bool, backward: bool, cx: &mut Context<'_, Self>) {
+    pub(super) fn search_book(&mut self, step: bool, backward: bool, cx: &mut Context<'_, Self>) {
         if !self.search.open {
             return;
         }

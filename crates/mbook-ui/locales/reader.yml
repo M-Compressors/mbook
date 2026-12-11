@@ -12,6 +12,18 @@ reader:
   find_in_book:
     en: "Find in book"
     ru: "Поиск по книге"
+  copy_link:
+    en: "Copy link"
+    ru: "Скопировать ссылку"
+  find_selection:
+    en: "Find in book"
+    ru: "Найти в книге"
+  share_selection:
+    en: "Share…"
+    ru: "Поделиться…"
+  share_failed:
+    en: "Could not share the text. %{reason}."
+    ru: "Не удалось поделиться текстом. %{reason}."
   edit_book:
     en: "Edit this book"
     ru: "Редактировать книгу"

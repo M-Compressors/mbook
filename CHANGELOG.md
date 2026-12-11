@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Added
+
+- `mbook-ui`: a right click on the text of the reader opens the menu of the
+  system with **Copy**, **Copy link** over a web link, **Find in book**,
+  **Share…** and **Select all**, and a right click in Visual opens one with
+  **Cut**, **Copy**, **Paste**, **Bold**, **Italic**, **Link** and **Select
+  all**.
+- `mbook-ui` on Android: a long press in the reader shows the floating text
+  toolbar of Android with the same commands and the apps that take selected
+  text, in place of the edit menu GPUI Kit draws. `MbookActivity` gains
+  `showSelectionMenu`, `hideSelectionMenu` and `shareText`, and
+  `mbook-android` exports the native method through which it reports a
+  command. The manifest asks to see the apps that handle `PROCESS_TEXT`.
+
+### Fixed
+
+- `mbook-ui` on Android no longer panics at start. GPUI Kit 0.13 resolves a
+  monospace family as it starts, and GPUI panics when no family of its
+  fallback list is installed; on Android only the bundled Noto Sans is one,
+  and it was registered after the Kit. The fonts are now registered first.
+- `mbook-ui` on Android draws its window again instead of a black screen:
+  gpui-mobile is now commit `499dd2c` of the fork Mnwa/gpui-mobile. GPUI
+  0.3.16 opens a window from a task of the main thread, and gpui-mobile ran
+  those tasks holding the lock that opening a window takes, so the first
+  window never opened.
+
 ### Changed
 
 - `WriteOptions::default()` compresses tables and text at level 16 instead

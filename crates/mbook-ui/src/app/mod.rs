@@ -44,16 +44,21 @@ pub fn run(application: Application, roots: Roots, files: Vec<PathBuf>) {
         sender.unbounded_send(batch).ok();
     });
     application.with_assets(Assets).run(move |cx| {
+        // Before the Kit, which resolves a monospace family as it starts:
+        // GPUI panics when no family of its fallback list is installed, and
+        // on Android only the bundled Noto Sans is one of them.
+        assets::register_fonts(cx);
         gpui_kit::init(cx);
         // Before the first screen, which is drawn in the language of the
         // system until the settings are read.
         cx.set_global(SystemLanguage::detect());
-        assets::register_fonts(cx);
         keys::install(cx);
         opened::listen(urls, cx);
         opened::Opened::push(files, cx);
         #[cfg(target_os = "android")]
         opened::poll_android(cx);
+        #[cfg(target_os = "android")]
+        crate::shared::ui::selection_toolbar::listen(cx);
         #[cfg(windows)]
         cx.background_executor()
             .spawn(async { file_types::register() })

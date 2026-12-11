@@ -12,6 +12,7 @@ use gpui_kit::component::slider::Slider;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Placement, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, ClickEvent, Context, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla,
     InteractiveElement as _, IntoElement, KeyContext, MouseButton, MouseMoveEvent,
@@ -107,6 +108,7 @@ impl Render for ReaderPage {
                 this.handles.back.focus(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.show_search(window, cx)))
+            .map(|page| Self::on_selection_actions(page, cx))
             .on_action(cx.listener(|this, _: &GoBack, window, cx| {
                 if let Some(panel) = this.panel {
                     this.close_panel(window, cx);
@@ -140,6 +142,7 @@ impl Render for ReaderPage {
                     .min_h_0()
                     .w_full()
                     .on_click(cx.listener(Self::on_tap))
+                    .on_mouse_down(MouseButton::Right, cx.listener(Self::open_text_menu))
                     .child(self.body(cx))
                     .child(Self::tap_area(&self.body_hitbox)),
             )

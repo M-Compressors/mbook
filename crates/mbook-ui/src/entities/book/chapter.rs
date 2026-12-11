@@ -174,6 +174,49 @@ pub(super) fn analyse(text: &str) -> Analysis {
     analysis
 }
 
+/// Every link of `text` with its span of the source and its destination, as
+/// [`PreparedChapter::links`] names it: an inline link, an autolink, and a
+/// link by the name of a definition, which has the destination of the
+/// definition. A link inside a link is not a link (`CommonMark`); a name that
+/// no definition has is text. The spans are in the order of the text.
+pub(crate) fn link_spans(text: &str) -> Vec<(std::ops::Range<u32>, String)> {
+    let mut spans = Vec::new();
+    if !text.contains(['[', '<', ':', '@']) {
+        return spans;
+    }
+    // Parsing fails only for MDX syntax, which the dialect does not enable.
+    if let Ok(root) = markdown::to_mdast(text, &ParseOptions::gfm()) {
+        let mut definitions = HashMap::new();
+        collect_definitions(&root, &mut definitions);
+        collect_spans(&root, &definitions, &mut spans);
+    }
+    spans
+}
+
+fn collect_spans(
+    node: &Node,
+    definitions: &HashMap<&str, &Definition>,
+    spans: &mut Vec<(std::ops::Range<u32>, String)>,
+) {
+    let url = match node {
+        Node::Link(link) => Some(link.url.as_str()),
+        Node::LinkReference(reference) => definitions
+            .get(reference.identifier.as_str())
+            .map(|definition| definition.url.as_str()),
+        _ => None,
+    };
+    if let (Some(url), Some(position)) = (url, node.position()) {
+        spans.push((
+            to_offset(position.start.offset)..to_offset(position.end.offset),
+            url.to_owned(),
+        ));
+        return;
+    }
+    for child in node.children().map_or_default(Vec::as_slice) {
+        collect_spans(child, definitions, spans);
+    }
+}
+
 /// The first byte of the line of every child of the root.
 fn block_offsets(root: &Node, text: &str) -> Vec<u32> {
     let mut blocks: Vec<u32> = root
@@ -428,5 +471,59 @@ mod tests {
     #[test]
     fn a_chapter_without_blocks_has_block_zero() {
         assert_eq!(chapter(&[]).block_at(10), 0);
+    }
+
+    fn span_of(text: &str, needle: &str) -> std::ops::Range<u32> {
+        let start = offset_of(text, needle);
+        start..start + u32::try_from(needle.len()).unwrap()
+    }
+
+    #[test]
+    fn a_link_has_its_whole_span_and_its_destination() {
+        let text = "See [the web](https://example.org) now.\n";
+        assert_eq!(
+            link_spans(text),
+            vec![(
+                span_of(text, "[the web](https://example.org)"),
+                "https://example.org".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_link_by_name_has_the_destination_of_its_definition() {
+        let text = "Read [the site][site].\n\n[site]: https://example.org/a\n";
+        assert_eq!(
+            link_spans(text),
+            vec![(
+                span_of(text, "[the site][site]"),
+                "https://example.org/a".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn an_autolink_and_a_literal_address_are_links() {
+        let text = "<https://a.example> and https://b.example\n";
+        let urls: Vec<String> = link_spans(text).into_iter().map(|(_, url)| url).collect();
+        assert_eq!(urls, ["https://a.example", "https://b.example"]);
+    }
+
+    #[test]
+    fn a_name_without_a_definition_is_not_a_link() {
+        assert_eq!(link_spans("Just [brackets] here.\n"), []);
+    }
+
+    #[test]
+    fn a_text_without_link_syntax_has_no_links() {
+        assert_eq!(link_spans("Plain words only.\n"), []);
+        assert_eq!(link_spans(""), []);
+    }
+
+    #[test]
+    fn links_are_listed_in_the_order_of_the_text() {
+        let text = "> - [one](1.md)\n\n[two](2.md)\n";
+        let urls: Vec<String> = link_spans(text).into_iter().map(|(_, url)| url).collect();
+        assert_eq!(urls, ["1.md", "2.md"]);
     }
 }

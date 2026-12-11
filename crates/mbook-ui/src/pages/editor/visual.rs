@@ -10,9 +10,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, ExternalPaths,
-    Focusable as _, Global, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
-    Window, div, px, relative,
+    Focusable as _, Global, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window, div, px, relative,
 };
 use markdown_editor::{
     BlockEditor, BlockEditorEvent, BlockEditorState, BlockEditorStyle, BlockKind, BlockSelection,
@@ -332,6 +332,7 @@ impl EditorPage {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.visual.input.focus_handle(cx).focus(window, cx);
                     }))
+                    .on_mouse_down(MouseButton::Right, cx.listener(Self::open_visual_menu))
                     .can_drop(|dragged, _, _| holds_pictures(dragged))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                         this.drop_files(paths.paths(), window, cx);

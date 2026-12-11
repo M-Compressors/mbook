@@ -132,6 +132,19 @@ Compact
   to where it is referenced.
   A web link opens in the system browser. A book reopens at its saved
   chapter and source offset.
+- A right click on the text opens the menu of the system: **Copy** and
+  **Copy link** (over a web link) first, then **Find in book** and
+  **Share…** for the selected words, then **Select all**. A command that
+  needs a selection is dimmed without one. **Find in book** opens the search
+  bar with the selection on one line and searches for it; **Share…** offers
+  the words to the share sheet of the system. The selection stays where it
+  was: a right click does not move it.
+- On Android a long press selects a word and shows the floating text
+  toolbar of the system, with the same commands that are not dimmed, and
+  the commands other apps add for selected text, such as **Translate**.
+  The toolbar follows the selection while its handles are dragged, and
+  hides while one is held. Choosing a command or tapping elsewhere ends the
+  selection; **Select all** keeps it.
 
 ## Editor
 
@@ -204,6 +217,11 @@ book under *Book*, then the chapters in reading order under *Chapters*.
   controls for insertion, deletion and alignment. Tables and code blocks can
   move between top-level blocks by dragging their handles. Task items can
   be checked in the editor.
+- A right click in Visual opens the menu of the system: **Cut**, **Copy**
+  and **Paste**, then **Bold**, **Italic** and **Link**, then **Select
+  all**. What the caret does not allow is dimmed: cutting and copying need a
+  selection, and a code block takes no bold, italic or link. The commands
+  act on the editor, as their keys do.
 - The menu at the end of the bar (*Chapter actions*) moves the chapter up or
   down in the reading order, renames its file and removes it. Renaming and
   removing ask first.

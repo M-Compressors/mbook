@@ -8,13 +8,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
 import android.provider.OpenableColumns;
 import android.util.Log;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
@@ -35,6 +41,11 @@ import dev.gpui.mobile.GpuiInputActivity;
  * only while it holds the intent. Each one is copied into the cache of the
  * application on a thread of its own, and its path waits in a queue until
  * the interface takes it with {@link #takeOpened()}.
+ *
+ * It also shows the floating toolbar of a selection in a text, which GPUI
+ * draws itself: the interface gives the items and where the selection is,
+ * and hears back which item was chosen through
+ * {@link #nativeSelectionItem(int)}.
  */
 public class MbookActivity extends GpuiInputActivity {
     private static final String TAG = "mbook";
@@ -44,6 +55,21 @@ public class MbookActivity extends GpuiInputActivity {
 
     /** The number of the next folder of a copy. */
     private static int next;
+
+    /** What {@link #nativeSelectionItem(int)} is told when the toolbar went away without a choice. */
+    private static final int DISMISSED = -1;
+    /** The id of the first item an app of {@code PROCESS_TEXT} adds; the interface's are below. */
+    private static final int OTHER_APPS = 1000;
+
+    // The toolbar of the selection; read and written on the thread of the activity only.
+    /** The toolbar while it is shown. */
+    private static ActionMode selectionMode;
+    /** Where the selection is, in pixels of the window. */
+    private static final Rect selectionBounds = new Rect();
+    /** The labels of the items of the interface, in order. */
+    private static String[] selectionLabels = new String[0];
+    /** The selected text, for the apps of {@code PROCESS_TEXT}. */
+    private static String selectionText = "";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -120,6 +146,160 @@ public class MbookActivity extends GpuiInputActivity {
             }
         });
         return true;
+    }
+
+    /**
+     * Offers {@code text} to the share sheet of the system. Called by the
+     * interface on its own thread; the sheet is started on the thread of the
+     * activity.
+     */
+    public static void shareText(Activity activity, String text) {
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, text);
+        Intent chooser = Intent.createChooser(send, null);
+        activity.runOnUiThread(() -> start(activity, chooser));
+    }
+
+    /**
+     * Shows the floating toolbar of a selection over {@code left, top, right,
+     * bottom}, in pixels of the window, with the items {@code labels}, one
+     * per line, and after them those other apps offer for {@code text}. A
+     * toolbar that is shown takes the new items and place. Called by the
+     * interface on its own thread.
+     */
+    public static void showSelectionMenu(Activity activity, float left, float top,
+            float right, float bottom, String labels, String text) {
+        activity.runOnUiThread(() -> {
+            selectionBounds.set(Math.round(left), Math.round(top),
+                    Math.round(right), Math.round(bottom));
+            selectionLabels = labels.isEmpty() ? new String[0] : labels.split("\n", -1);
+            selectionText = text;
+            if (selectionMode != null) {
+                selectionMode.invalidate();
+                selectionMode.invalidateContentRect();
+                return;
+            }
+            View view = activity.getWindow().getDecorView();
+            selectionMode = view.startActionMode(
+                    new SelectionToolbar(activity), ActionMode.TYPE_FLOATING);
+            if (selectionMode == null) {
+                Log.w(TAG, "the toolbar of the selection could not be shown");
+            }
+        });
+    }
+
+    /**
+     * Takes the toolbar of the selection away, without telling the
+     * interface, which asked for it. Called by the interface on its own
+     * thread.
+     */
+    public static void hideSelectionMenu(Activity activity) {
+        activity.runOnUiThread(() -> {
+            ActionMode mode = selectionMode;
+            selectionMode = null;
+            if (mode != null) {
+                mode.finish();
+            }
+        });
+    }
+
+    /**
+     * Tells the interface which item of the toolbar was chosen, counted from
+     * 0, or {@link #DISMISSED}. Implemented by {@code mbook-android}.
+     */
+    private static native void nativeSelectionItem(int item);
+
+    /** Starts {@code intent} from {@code activity}, or logs why it cannot be. */
+    private static void start(Activity activity, Intent intent) {
+        try {
+            activity.startActivity(intent);
+        } catch (RuntimeException e) {
+            // No app takes it, or the text is too large to hand over.
+            Log.w(TAG, "could not start " + intent, e);
+        }
+    }
+
+    /** The floating toolbar of a selection of the interface. */
+    private static final class SelectionToolbar extends ActionMode.Callback2 {
+        private final Activity activity;
+
+        SelectionToolbar(Activity activity) {
+            this.activity = activity;
+        }
+
+        @Override
+        public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+            fill(menu);
+            return true;
+        }
+
+        @Override
+        public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+            fill(menu);
+            return true;
+        }
+
+        @Override
+        public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+            Intent intent = item.getIntent();
+            if (intent != null) {
+                start(activity, intent);
+                mode.finish();
+            } else {
+                nativeSelectionItem(item.getItemId());
+            }
+            return true;
+        }
+
+        @Override
+        public void onDestroyActionMode(ActionMode mode) {
+            // A toolbar the interface took away is no longer selectionMode.
+            if (mode == selectionMode) {
+                selectionMode = null;
+                nativeSelectionItem(DISMISSED);
+            }
+        }
+
+        @Override
+        public void onGetContentRect(ActionMode mode, View view, Rect outRect) {
+            outRect.set(selectionBounds);
+        }
+
+        /** The items of the interface, then those other apps offer for the text. */
+        private void fill(Menu menu) {
+            menu.clear();
+            for (int i = 0; i < selectionLabels.length; i++) {
+                menu.add(Menu.NONE, i, i, selectionLabels[i])
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            }
+            if (selectionText.isEmpty()) {
+                return;
+            }
+            PackageManager manager = activity.getPackageManager();
+            Intent process = new Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain");
+            List<ResolveInfo> apps = textProcessors(manager, process);
+            for (int i = 0; i < apps.size(); i++) {
+                ResolveInfo app = apps.get(i);
+                Intent intent = new Intent(process)
+                        .setClassName(app.activityInfo.packageName, app.activityInfo.name)
+                        .putExtra(Intent.EXTRA_PROCESS_TEXT, selectionText)
+                        .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true);
+                menu.add(Menu.NONE, OTHER_APPS + i, selectionLabels.length + i,
+                        app.loadLabel(manager))
+                        .setIntent(intent)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+            }
+        }
+    }
+
+    /** The activities of other apps that take text to look up or translate. */
+    @SuppressWarnings("deprecation")
+    private static List<ResolveInfo> textProcessors(PackageManager manager, Intent intent) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return manager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0));
+        }
+        return manager.queryIntentActivities(intent, 0);
     }
 
     /** A document handed over: the name it is shown with, and its open stream. */

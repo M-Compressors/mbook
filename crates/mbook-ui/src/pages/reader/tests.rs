@@ -24,6 +24,8 @@ use crate::shared::theme::PageTone;
 use crate::testing::{self, Fixture};
 use crate::widgets::chapter_view::Enlarged;
 
+mod selection;
+
 /// Where the tests read from.
 struct Started {
     fixture: Fixture,

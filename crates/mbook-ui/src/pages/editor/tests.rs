@@ -44,6 +44,8 @@ use crate::shared::roots::Roots;
 use crate::testing::{self, Fixture};
 use crate::widgets::chapter_view::picture_size;
 
+mod visual_menu;
+
 /// An editor over a book of the library.
 struct Setup {
     fixture: Fixture,

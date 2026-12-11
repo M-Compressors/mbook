@@ -28,3 +28,16 @@ mod widgets;
 pub use app::run;
 pub use error::{Error, Result};
 pub use shared::roots::Roots;
+
+/// Runs the item chosen in the floating toolbar of a selection of a text,
+/// counted from 0 in the order the toolbar shows them, or ends the selection
+/// when `item` is -1, which the activity reports when the toolbar went away
+/// without a choice (mbook-ui docs, "Android").
+///
+/// The shell of Android calls it from the thread of the activity: the item
+/// is handed to the thread of the interface, which runs it. An item that
+/// comes before [`run`] has started the interface is dropped.
+#[cfg(target_os = "android")]
+pub fn choose_toolbar_item(item: i32) {
+    shared::ui::selection_toolbar::send(item);
+}

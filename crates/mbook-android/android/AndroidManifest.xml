@@ -24,6 +24,18 @@
         android:required="false" android:version="0" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!--
+      The apps that take a selected text to look it up or translate it,
+      which the toolbar of a selection offers. Android 11 and newer hide
+      other apps from mbook unless it names what it looks for.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application
         android:label="mbook"
         android:icon="@mipmap/ic_launcher"

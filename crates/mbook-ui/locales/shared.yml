@@ -15,6 +15,9 @@ ui:
   close_search:
     en: "Close search"
     ru: "Закрыть поиск"
+  share_sheet:
+    en: "the share sheet could not be shown"
+    ru: "не удалось показать меню «Поделиться»"
   picker:
     unsupported_extension:
       en: "\"%{name}\" does not have a supported file extension."

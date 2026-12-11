@@ -436,6 +436,39 @@ An open book is an entity with two parts.
 - Editing a book closes its source first, so that the file can be replaced
   on every platform; the reader reopens the book afterwards.
 
+### The menu of the text
+
+The text view of GPUI Kit selects with the left button and has no menu of
+its own, and neither has the block editor of Visual. The page builds one
+list of commands, `TextMenu` in `shared::ui`, and shows it in the way of
+the platform:
+
+- On a right click, as a `NativeMenu` of the Kit at the pointer: an
+  `NSMenu` on macOS, `TrackPopupMenu` on Windows, a menu the Kit draws
+  elsewhere. The press is kept from moving the focus, so the commands go to
+  the view the selection is in.
+- On Android, after a long press, as the floating text toolbar of the
+  system ([The text toolbar](android.md#the-text-toolbar)). Only the
+  commands that are not dimmed are sent, by their names.
+
+Each command is an action dispatched to the focused view, so a command of
+the menu does what its key does. The reader's are `CopySelection`,
+`CopyLink`, `FindSelection`, `ShareSelection` and `SelectAllText`; Visual
+names the actions of the block editor (`block_editor::Copy` and the rest),
+which it cannot reach by type, and leaves out one the editor no longer has.
+
+- **Copy link** is offered over a web link only. The chapter view keeps the
+  source spans of the links of its text, found once with `markdown` when
+  first asked: a link or a reference link whose definition is in the
+  chapter, with its destination. The span under the pointer is the one
+  whose first and last caret enclose it, on one row or across rows.
+- **Find in book** puts the selection on one line, with runs of white space
+  made one space, into the search bar, and searches at once when the bar
+  was already open.
+- **Share…** goes to the share sheet as text: through `robius-share` on the
+  desktop, and through `MbookActivity.shareText`, an `ACTION_SEND` chooser,
+  on Android. A sheet that cannot be shown is announced with its cause.
+
 ## Pictures
 
 GPUI decodes no AVIF, so the application does:

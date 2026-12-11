@@ -57,12 +57,13 @@ mod figures;
 mod layout;
 mod notes;
 mod pages;
+mod selection;
 #[cfg(test)]
 mod tests;
 mod turn;
 mod wheel;
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -306,6 +307,8 @@ pub(crate) struct ChapterView {
     /// Where the footnote reference that a press of the pointer fell on
     /// leads, until the pointer is let go.
     pressed_note: Option<u32>,
+    /// The links of `text`, found when first asked for (`selection`).
+    links: OnceCell<Vec<(Range<u32>, String)>>,
     label: SharedString,
     pictures: Option<PictureResolver>,
     picture_height: Option<f32>,
@@ -528,6 +531,7 @@ impl ChapterView {
             blocks_ready: true,
             notes: Arc::default(),
             pressed_note: None,
+            links: OnceCell::new(),
             label: SharedString::default(),
             pictures: None,
             picture_height: None,
@@ -876,6 +880,7 @@ impl ChapterView {
             placeholders.clear();
         }
         self.pressed_note = None;
+        self.links = OnceCell::new();
         let text = self.text.clone();
         match blocks {
             // No footnotes to look for: the blocks are all there is to know.

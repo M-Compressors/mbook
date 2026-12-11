@@ -5,8 +5,10 @@
 //! library, and `android-activity` calls `android_main` on a thread of its
 //! own. The shell does what the
 //! desktop `main` does: it chooses the allocator, asks the platform where
-//! files are kept, and hands over to `mbook_ui::run`. On any other target the
-//! library is empty.
+//! files are kept, and hands over to `mbook_ui::run`. It also implements the
+//! one native method of the activity, which hands the item chosen in the
+//! toolbar of a selection to `mbook_ui::choose_toolbar_item`. On any other
+//! target the library is empty.
 
 #[cfg(target_os = "android")]
 mod android {
@@ -58,5 +60,25 @@ mod android {
             roots,
             Vec::new(),
         );
+    }
+
+    /// `MbookActivity.nativeSelectionItem(int)`: the item chosen in the
+    /// floating toolbar of a selection, or -1 when the toolbar went away
+    /// without a choice. Called on the thread of the activity.
+    ///
+    /// The JVM finds a native method by its unmangled name, which spells the
+    /// package, the class and the method (`_1` stands for `_`). The pointers
+    /// to the environment and the class are not used.
+    #[expect(
+        unsafe_code,
+        reason = "the JVM calls a native method by its unmangled name"
+    )]
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_m_1compressors_mbook_MbookActivity_nativeSelectionItem(
+        _env: *mut std::ffi::c_void,
+        _class: *mut std::ffi::c_void,
+        item: i32,
+    ) {
+        mbook_ui::choose_toolbar_item(item);
     }
 }

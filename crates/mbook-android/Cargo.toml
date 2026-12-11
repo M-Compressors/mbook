@@ -26,7 +26,7 @@ gpui-kit = { version = "0.13", features = ["tree-sitter-markdown"] }
 # Copy, Cut and Paste use the clipboard of the system, through
 # `GpuiClipboard`, which `android.sh` packs; without it they keep the text
 # inside the process (mbook-ui docs, "Android").
-gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/Mnwa/gpui-mobile", rev = "9661dbb8dc9893efb8d4ed406e8b8e0f147f07e4", default-features = false, features = ["clipboard"] }
+gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/Mnwa/gpui-mobile", rev = "499dd2c8acc42deca8ee85b6aa02141fbb9e75a3", default-features = false, features = ["clipboard"] }
 # The glue of `NativeActivity`, which calls `android_main`.
 android-activity = { version = "0.6", features = ["native-activity"] }
 # `log` records reach logcat under the tag `mbook`.
@@ -35,8 +35,9 @@ log = "0.4"
 mimalloc3 = "0.1"
 
 # The lints of the workspace, with one difference: `unsafe_code` is denied
-# instead of forbidden, because `android-activity` finds the entry point by
-# its unmangled name, and `#[unsafe(no_mangle)]` is unsafe code. A table of
+# instead of forbidden, because `android-activity` finds the entry point, and
+# the JVM the native method of the activity, by its unmangled name, and
+# `#[unsafe(no_mangle)]` is unsafe code. A table of
 # the workspace cannot be partly overridden, so it is repeated here; keep the
 # two in step (mbook-ui docs, "Design").
 [lints.rust]

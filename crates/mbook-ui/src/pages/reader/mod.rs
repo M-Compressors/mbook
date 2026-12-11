@@ -25,6 +25,7 @@ mod pagination;
 mod pictures;
 mod scrubber;
 mod search;
+mod selection;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
@@ -239,6 +240,8 @@ pub(crate) struct ReaderPage {
     opening: Option<Task<()>>,
     chapter_task: Option<Task<()>>,
     follow_task: Option<Task<()>>,
+    /// How the selected text is offered to the share sheet.
+    share_text: selection::ShareText,
     _wake: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -266,7 +269,11 @@ impl ReaderPage {
         let handles = Handles::new(cx);
         let scrubber = Scrubber::new(cx);
         let search = SearchBar::new(|| t!("reader.find_in_book"), window, cx);
-        let subscriptions = vec![
+        #[cfg_attr(
+            not(any(target_os = "android", test)),
+            expect(unused_mut, reason = "only Android follows the touch selection")
+        )]
+        let mut subscriptions = vec![
             cx.subscribe(&search.input, Self::on_search_input),
             cx.observe(&appearance, |_, _, cx| cx.notify()),
             cx.subscribe(&scrubber.slider, |this, _, event, cx| {
@@ -277,6 +284,15 @@ impl ReaderPage {
                 ChapterViewEvent::Turn(direction) => this.turn(*direction, cx),
             }),
         ];
+        // On Android the toolbar of the system offers the menu of the text
+        // over a long-press selection, in place of the edit menu of the Kit.
+        #[cfg(any(target_os = "android", test))]
+        subscriptions.push({
+            let page = page.clone();
+            crate::shared::ui::selection_toolbar::follow(window, cx, move |at, _, cx| {
+                page.upgrade()?.read(cx).text_menu(at, cx)
+            })
+        });
         let wake_task = cx.spawn(async move |this, cx| {
             while wakes.next().await.is_some() {
                 if this.update(cx, Self::pump).is_err() {
@@ -322,6 +338,7 @@ impl ReaderPage {
             opening: None,
             chapter_task: None,
             follow_task: None,
+            share_text: crate::shared::share_text::share_text,
             _wake: wake_task,
             _subscriptions: subscriptions,
         };

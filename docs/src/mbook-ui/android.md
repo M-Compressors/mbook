@@ -88,7 +88,9 @@ then calls `android_main` on a thread of its own, which:
 4. calls `mbook_ui::run` with an `Application` on that platform.
 
 `android_main` must keep its unmangled name: `android-activity` finds it by
-that name. The shell sets `mimalloc3` as its allocator, as the desktop
+that name. So must `nativeSelectionItem`, through which the activity reports
+a command of the text toolbar ([The text toolbar](#the-text-toolbar)). The
+shell sets `mimalloc3` as its allocator, as the desktop
 binary does.
 
 The manifest names the configuration changes the activity handles itself:
@@ -127,6 +129,32 @@ type an mbook file comes with ([Opening files from the system](architecture.md#o
   it needs room.
 - A recreated activity does not take its old intent again.
 
+## The text toolbar
+
+GPUI draws the text of a chapter itself, so no `View` of Android owns its
+selection; `MbookActivity` starts a floating `ActionMode` on the decor view
+and gives it the bounds and the commands the interface sends.
+
+1. The reader watches the touch selection of GPUI Kit. When the Kit opens
+   its edit menu at the end of a long press or a drag, the reader closes it
+   in the same update, before it is drawn, and calls
+   `MbookActivity.showSelectionMenu` through JNI with the bounds of the
+   selection in pixels of the screen, the names of the commands and the
+   selected text. While a handle is dragged it calls `hideSelectionMenu`.
+2. The activity fills the toolbar on its own thread: the commands with their
+   index as the item id, then one item for each activity that handles
+   `ACTION_PROCESS_TEXT` for `text/plain`, under the overflow, which it
+   starts itself with the text, read-only.
+3. A command comes back through `nativeSelectionItem`, a native method of
+   `MbookActivity` that `mbook-android` exports under its unmangled JNI
+   name. It calls `mbook_ui::choose_toolbar_item`, which puts the index on a
+   channel; a task of the interface takes it and dispatches the action to
+   the reader, as the menu of the desktop does, then clears the selection.
+   A toolbar the system closes, by a tap elsewhere or Back, sends `-1`,
+   which only clears it.
+
+The toolbar has not been tried on a phone.
+
 ## Where it differs from the desktop
 
 | Part | On Android |
@@ -136,7 +164,8 @@ type an mbook file comes with ([Opening files from the system](architecture.md#o
 | Adding a book, choosing a picture | The document picker of the system. It copies each chosen document into the cache of the application and returns the copies; it has no filter, so a file of another kind is refused after it is chosen. |
 | Export | Has no save dialog: the converted copy goes to the share sheet, whose targets include saving to a folder ([Export](architecture.md#export)). |
 | Share | Through `MbookActivity.share`, which lends the file with `MbookFiles`, a read-only content provider for `<cache>/share`, and starts the chooser on the thread of the activity ([Share](architecture.md#share)). |
-| Clipboard | The clipboard of the system, through `ClipboardManager`: the `clipboard` feature of gpui-mobile calls `GpuiClipboard` for every read and write. **Copy** in the edit menu of a long-press selection, in the reader and in text fields, puts the text where other apps can paste it, and **Paste** takes what they copied. The menu is the one GPUI Kit draws, not the floating toolbar of Android. If the call fails, the text stays inside the process and the failure goes to logcat. |
+| Clipboard | The clipboard of the system, through `ClipboardManager`: the `clipboard` feature of gpui-mobile calls `GpuiClipboard` for every read and write. **Copy**, in the text toolbar of the reader or in the edit menu of a text field, puts the text where other apps can paste it, and **Paste** takes what they copied. If the call fails, the text stays inside the process and the failure goes to logcat. |
+| Selected text in the reader | The floating text toolbar of Android (`ActionMode`), in place of the edit menu GPUI Kit draws, with the commands the desktop menu has and the apps that take selected text (`PROCESS_TEXT`), which the manifest asks to see with a `<queries>` entry. See [The text toolbar](#the-text-toolbar). A text field keeps the menu of the Kit. |
 | Book menu | Has no **Show the file**: the library is in the private storage of the application, which no file manager shows, and gpui-mobile cannot reveal a path. The file leaves through **Share** and **Export**. |
 | Updates | None in the application: a newer APK signed with the same key installs over the older one and keeps the library. |
 | Header | A plain bar, not the title bar of the Kit: there is no window to move or to minimise. |
