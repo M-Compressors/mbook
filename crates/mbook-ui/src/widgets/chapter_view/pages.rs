@@ -20,6 +20,11 @@
 //!   it is not *settled*, the block goes to the next page whole, and one
 //!   taller than a page is cut on the grid of the lines of the text;
 //! * a heading is never the last thing on a page.
+//!
+//! The pages are divided around the start of the page that is shown
+//! ([`paginate_at`]): the pages after it follow on from it, and those before
+//! it are divided back from it when the pages divided from the start of the
+//! text do not meet it.
 
 /// What kind of block an item of the list is, for dividing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,10 +124,17 @@ impl Rows {
     fn is_break(&self, at: f32) -> bool {
         self.breaks.iter().any(|&row| (row - at).abs() <= EPSILON)
     }
+
+    /// Whether the rows at `at` were looked at.
+    fn seen_at(&self, at: f32) -> bool {
+        self.seen
+            .iter()
+            .any(|&(start, end)| start <= at + EPSILON && at <= end + EPSILON)
+    }
 }
 
 /// What a sub-pixel of layout may differ by.
-const EPSILON: f32 = 0.5;
+pub(super) const EPSILON: f32 = 0.5;
 
 /// How far [`scan`] moves on through room where no row is drawn, in pixels.
 const STEP: f32 = 2.0;
@@ -347,12 +359,7 @@ pub(super) fn divided_between_rows(block: Block, measures: Measures) -> bool {
 /// Whether a page that starts `offset` pixels into `block` starts where it
 /// stays: between two lines of a paragraph, at a row of a block divided
 /// between rows that was seen, anywhere in any other block.
-pub(super) fn starts_settled(
-    block: Block,
-    offset: f32,
-    measures: Measures,
-    rows: Option<&Rows>,
-) -> bool {
+fn starts_settled(block: Block, offset: f32, measures: Measures, rows: Option<&Rows>) -> bool {
     if offset <= EPSILON || measures.page < measures.line.max(1.0) {
         return true;
     }
@@ -363,27 +370,73 @@ pub(super) fn starts_settled(
     }
 }
 
-/// Divides the column of `blocks` into pages. `rows` gives the rows seen of
-/// a block, by item. A text without blocks has one empty page.
-pub(super) fn paginate<'rows>(
-    blocks: &[Block],
+/// Where the page shown at `offset` pixels into `block` starts, as near to
+/// that place as the block allows: on a line of a paragraph, at the top of a
+/// figure that fits a page, and in a block divided between rows at the row
+/// that holds the place once its rows are seen. That row moves to this page
+/// whole, unless it starts at or above `above`, where the page before starts
+/// (from the top of the block, so less than zero when that page starts in a
+/// block before it): the page then starts at the next row, so that the
+/// reader is never taken back. While the rows are not seen, the place stays
+/// as it is.
+pub(super) fn start_at(
+    block: Block,
+    offset: f32,
     measures: Measures,
-    rows: &dyn Fn(usize) -> Option<&'rows Rows>,
-) -> Vec<Page> {
-    paginate_from(&[], 0.0, blocks, measures, rows)
+    rows: Option<&Rows>,
+    above: f32,
+) -> f32 {
+    let height = block.height.max(0.0);
+    let offset = offset.clamp(0.0, height);
+    let line = measures.line.max(1.0);
+    if offset <= EPSILON {
+        return 0.0;
+    }
+    if measures.page < line {
+        return offset;
+    }
+    match block.kind {
+        BlockKind::Text if lines(block.height, measures).is_some() => {
+            ((offset + EPSILON) / line).floor() * line
+        }
+        BlockKind::Heading | BlockKind::Whole if height <= measures.page + EPSILON => 0.0,
+        BlockKind::Heading | BlockKind::Whole => offset,
+        BlockKind::Text | BlockKind::Rows => {
+            let Some(rows) = rows.filter(|rows| rows.seen_at(offset)) else {
+                return offset;
+            };
+            if let Some(&at) = rows
+                .breaks
+                .iter()
+                .find(|&&row| (row - offset).abs() <= EPSILON)
+            {
+                return at;
+            }
+            let up = rows.breaks.iter().rev().copied().find(|&row| row < offset);
+            let down = rows.breaks.iter().copied().find(|&row| row > offset);
+            match (up, down) {
+                (Some(up), _) if up > above + EPSILON => up,
+                (_, Some(down)) => down,
+                _ => offset,
+            }
+        }
+    }
 }
 
-/// Divides the column of `blocks` into pages after `kept`, the pages before
-/// the place `start`, which stay as they are: rows seen on the page that is
-/// shown move neither its start nor the pages before it, so the reader is
-/// not taken back to a page they have left. With nothing kept, the whole
-/// column is divided, as [`paginate`] does.
-pub(super) fn paginate_from<'rows>(
-    kept: &[Page],
-    start: f32,
+/// Divides the column of `blocks` into pages one of which starts at `at`,
+/// the start of the page that is shown. `rows` gives the rows seen of a
+/// block, by item. A text without blocks has one empty page. When the pages divided from the
+/// start of the text do not meet it, the pages after it follow on from it
+/// and those before it are divided back from it ([`Column::backward`]), so
+/// that only the first page of the text is shorter. What is learnt of the
+/// text, the rows of a block or the height of the window, thus moves the
+/// ends of the pages around the reader and never the reader. A text that
+/// fits one page is one page wherever `at` is.
+pub(super) fn paginate_at<'rows>(
     blocks: &[Block],
     measures: Measures,
     rows: &dyn Fn(usize) -> Option<&'rows Rows>,
+    at: f32,
 ) -> Vec<Page> {
     let mut tops = Vec::with_capacity(blocks.len() + 1);
     let mut total = 0.0_f32;
@@ -391,7 +444,7 @@ pub(super) fn paginate_from<'rows>(
         tops.push(total);
         total += block.height.max(0.0);
     }
-    if kept.is_empty() && (measures.page < 1.0 || total <= measures.page + EPSILON) {
+    if measures.page < 1.0 || total <= measures.page + EPSILON {
         return vec![Page {
             item: 0,
             offset: 0.0,
@@ -400,59 +453,192 @@ pub(super) fn paginate_from<'rows>(
             settled: true,
         }];
     }
-    let mut pages = kept.to_vec();
-    let mut start = if kept.is_empty() { 0.0_f32 } else { start };
-    let mut item = 0_usize;
-    if !kept.is_empty() {
-        while item < blocks.len() && tops[item] + blocks[item].height.max(0.0) <= start + EPSILON {
-            item += 1;
-        }
+    let column = Column {
+        blocks,
+        tops,
+        total,
+        measures,
+        rows,
+    };
+    let pages = column.forward(0.0);
+    let met = at <= EPSILON
+        || at >= total - EPSILON
+        || pages.iter().any(|page| (page.top - at).abs() <= EPSILON);
+    if met {
+        return pages;
     }
-    while start < total - EPSILON && item < blocks.len() {
-        let limit = start + measures.page;
-        // The first block whose text does not end above the limit.
-        let mut index = item;
-        let mut cut = total;
-        let mut settled = true;
-        while index < blocks.len() {
-            let block = blocks[index];
-            let top = tops[index];
-            let text_end = match (block.kind, lines(block.height, measures)) {
-                (BlockKind::Text, Some(count)) => top + span(count, measures.line),
-                _ => top + block.height,
-            };
-            if text_end > limit + EPSILON {
-                (cut, settled) = break_in(block, top, start, limit, measures, rows(index));
-                break;
-            }
-            index += 1;
-        }
-        // A heading goes with what follows it.
-        while index < blocks.len()
-            && index > 0
-            && (cut - tops[index]).abs() <= EPSILON
-            && blocks[index - 1].kind == BlockKind::Heading
-            && tops[index - 1] > start + EPSILON
-        {
-            index -= 1;
-            cut = tops[index];
-        }
-        let offset = start - tops[item];
-        pages.push(Page {
+    let mut pages = column.backward(at);
+    pages.extend(column.forward(at));
+    pages
+}
+
+/// The column of a text being divided into pages.
+struct Column<'blocks, 'rows> {
+    blocks: &'blocks [Block],
+    /// Where each block starts.
+    tops: Vec<f32>,
+    /// The height of all of them.
+    total: f32,
+    measures: Measures,
+    rows: &'blocks dyn Fn(usize) -> Option<&'rows Rows>,
+}
+
+impl Column<'_, '_> {
+    /// The block a page that starts at `y` starts in: the last that starts
+    /// there, so not one without height before it.
+    fn item_at(&self, y: f32) -> usize {
+        self.tops
+            .partition_point(|&top| top <= y + EPSILON)
+            .saturating_sub(1)
+    }
+
+    /// The page from `start` to `end`.
+    fn page(&self, start: f32, end: f32, settled: bool) -> Page {
+        let item = self.item_at(start);
+        let offset = start - self.tops[item];
+        Page {
             item,
             offset,
             top: start,
-            extent: (cut - start).min(measures.page),
-            settled: settled && starts_settled(blocks[item], offset, measures, rows(item)),
-        });
-        start = cut;
-        while item < blocks.len() && tops[item] + blocks[item].height.max(0.0) <= start + EPSILON {
-            item += 1;
+            extent: (end - start).min(self.measures.page),
+            settled: settled
+                && starts_settled(self.blocks[item], offset, self.measures, (self.rows)(item)),
         }
     }
-    // The text is taller than a page, or a page was kept before `start`, so
-    // there is at least one.
-    pages
+
+    /// The pages from `start` to the end of the text, each as long as it
+    /// can be.
+    fn forward(&self, start: f32) -> Vec<Page> {
+        let (blocks, tops, measures) = (self.blocks, &self.tops, self.measures);
+        let mut pages = Vec::new();
+        let mut start = start;
+        while start < self.total - EPSILON {
+            let item = self.item_at(start);
+            let limit = start + measures.page;
+            // The first block whose text does not end above the limit.
+            let mut index = item;
+            let mut cut = self.total;
+            let mut settled = true;
+            while index < blocks.len() {
+                let block = blocks[index];
+                let top = tops[index];
+                let text_end = match (block.kind, lines(block.height, measures)) {
+                    (BlockKind::Text, Some(count)) => top + span(count, measures.line),
+                    _ => top + block.height,
+                };
+                if text_end > limit + EPSILON {
+                    (cut, settled) =
+                        break_in(block, top, start, limit, measures, (self.rows)(index));
+                    break;
+                }
+                index += 1;
+            }
+            // A heading goes with what follows it.
+            while index < blocks.len()
+                && index > 0
+                && (cut - tops[index]).abs() <= EPSILON
+                && blocks[index - 1].kind == BlockKind::Heading
+                && tops[index - 1] > start + EPSILON
+            {
+                index -= 1;
+                cut = tops[index];
+            }
+            pages.push(self.page(start, cut, settled));
+            start = cut;
+        }
+        pages
+    }
+
+    /// The pages from the start of the text to `end`, divided back from
+    /// `end`: each starts as early as it can and still fit, and the first
+    /// page takes what is left.
+    fn backward(&self, end: f32) -> Vec<Page> {
+        let mut pages = Vec::new();
+        let mut end = end;
+        while end > EPSILON {
+            let (start, settled) = self.start_before(end);
+            let start = if start <= EPSILON { 0.0 } else { start };
+            pages.push(self.page(start, end, settled));
+            end = start;
+        }
+        pages.reverse();
+        pages
+    }
+
+    /// Where the page that ends at `end` starts: the earliest place a page
+    /// may start that is less than a page above `end`, and whether it stays.
+    /// Always above `end`. A heading within reach is such a place, so one
+    /// above the start stays with what follows it whenever it can.
+    fn start_before(&self, end: f32) -> (f32, bool) {
+        let from = end - self.measures.page;
+        if from <= EPSILON {
+            return (0.0, true);
+        }
+        let mut index = self.item_at(from);
+        while index < self.blocks.len() && self.tops[index] < end - EPSILON {
+            if let Some(start) = self.start_in(index, from, end) {
+                return start;
+            }
+            index += 1;
+        }
+        // Nothing within reach may start a page, as in a figure taller than
+        // a page: it is cut where the page must start.
+        (from, true)
+    }
+
+    /// The earliest place in the block `index` between `from` and `end`
+    /// where a page may start, and whether it stays: its top, a line of a
+    /// paragraph that leaves no line alone, or a row seen of a block divided
+    /// between rows. In such a block whose rows are not seen, `from` itself,
+    /// as a guess.
+    fn start_in(&self, index: usize, from: f32, end: f32) -> Option<(f32, bool)> {
+        let (block, top, measures) = (self.blocks[index], self.tops[index], self.measures);
+        if top >= from - EPSILON {
+            return Some((top, true));
+        }
+        let height = block.height.max(0.0);
+        let (low, high) = (from - top, (end - top).min(height));
+        let line = measures.line.max(1.0);
+        match (block.kind, lines(block.height, measures)) {
+            (BlockKind::Text, Some(count)) => {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a count of lines, not negative"
+                )]
+                let first = ((low - EPSILON) / line).ceil().max(1.0) as usize;
+                // One line is not left alone at the bottom of the page before,
+                // nor at the top of this one.
+                (first..count)
+                    .filter(|&at| at != 1 && !(at + 1 == count && at >= 3))
+                    .map(|at| span(at, line))
+                    .find(|&at| at < high - EPSILON)
+                    .map(|at| (top + at, true))
+            }
+            (BlockKind::Text | BlockKind::Rows, _) => {
+                let least = if height <= measures.page + EPSILON {
+                    2.0 * line
+                } else {
+                    0.0
+                };
+                match (self.rows)(index) {
+                    Some(rows) if rows.covers(low, high) => rows
+                        .breaks
+                        .iter()
+                        .copied()
+                        .find(|&at| {
+                            at >= low - EPSILON
+                                && at < high - EPSILON
+                                && at >= least - EPSILON
+                                && height - at >= least - EPSILON
+                        })
+                        .map(|at| (top + at, true)),
+                    _ => Some((from, false)),
+                }
+            }
+            (BlockKind::Heading | BlockKind::Whole, _) => None,
+        }
+    }
 }
 
 /// The page that shows the place `y` of the column.
@@ -460,16 +646,6 @@ pub(super) fn page_at(pages: &[Page], y: f32) -> usize {
     pages
         .partition_point(|page| page.top <= y + EPSILON)
         .saturating_sub(1)
-}
-
-/// The page whose start is nearest to `y`: where a reader stays when the
-/// ends of the pages around them move by less than a line.
-pub(super) fn page_nearest(pages: &[Page], y: f32) -> usize {
-    pages
-        .iter()
-        .enumerate()
-        .min_by(|a, b| (a.1.top - y).abs().total_cmp(&(b.1.top - y).abs()))
-        .map_or(0, |(index, _)| index)
 }
 
 /// Where a page may end in the stretch `from..to` of a drawn block, found by
@@ -541,6 +717,15 @@ mod tests {
             height,
             kind: BlockKind::Rows,
         }
+    }
+
+    /// The pages of `blocks` from the start of the text.
+    fn paginate<'rows>(
+        blocks: &[Block],
+        measures: Measures,
+        rows: &dyn Fn(usize) -> Option<&'rows Rows>,
+    ) -> Vec<Page> {
+        paginate_at(blocks, measures, rows, 0.0)
     }
 
     fn no_rows(_: usize) -> Option<&'static Rows> {
@@ -899,10 +1084,10 @@ mod tests {
     }
 
     #[test]
-    fn rows_seen_on_a_page_move_no_page_before_it() {
+    fn rows_seen_on_the_page_shown_move_no_page_before_it() {
         // The table was not seen when the first page was made: it went to
         // the second page whole. Rows seen on the second page would let the
-        // first reach into it, but the first is kept as it was.
+        // first reach into it, but the second keeps its start.
         let blocks = [text(5), rows(250.0)];
         let unseen = paginate(&blocks, M, &no_rows);
         assert_eq!(tops(&unseen), [0.0, 54.0, 154.0, 254.0]);
@@ -910,8 +1095,11 @@ mod tests {
         let known = seen(0.0, 100.0, &breaks);
         let rows_of = |item: usize| (item == 1).then_some(&known);
         assert!((paginate(&blocks, M, &rows_of)[1].top - (54.0 + 37.0)).abs() < 0.01);
-        let pages = paginate_from(&unseen[..1], 54.0, &blocks, M, &rows_of);
-        assert_eq!(pages[0], unseen[0]);
+        let pages = paginate_at(&blocks, M, &rows_of, 54.0);
+        assert_eq!(
+            (pages[0].top, pages[0].extent),
+            (unseen[0].top, unseen[0].extent)
+        );
         assert_eq!(
             (pages[1].item, pages[1].offset, pages[1].top),
             (1, 0.0, 54.0)
@@ -921,14 +1109,151 @@ mod tests {
     }
 
     #[test]
-    fn pages_after_kept_ones_follow_on_from_where_they_start() {
+    fn the_page_before_the_one_shown_ends_where_it_starts() {
         let pages = paginate(&[text(25)], M, &no_rows);
-        let again = paginate_from(&pages[..2], pages[2].top, &[text(25)], M, &no_rows);
-        assert_eq!(again, pages);
-        // Kept pages before a start in a text that fits one page.
-        let short = paginate_from(&pages[..1], 30.0, &[text(5)], M, &no_rows);
-        assert_eq!(tops(&short), [0.0, 30.0]);
-        assert!((short[1].offset - 30.0).abs() < 0.01);
+        assert_eq!(paginate_at(&[text(25)], M, &no_rows, pages[2].top), pages);
+        // A start between the ends of the pages: the pages after follow on
+        // from it, those before are divided back from it, and the first
+        // page is the shorter one.
+        let pages = paginate_at(&[text(25)], M, &no_rows, 130.0);
+        assert_eq!(tops(&pages), [0.0, 30.0, 130.0, 230.0]);
+        assert!((pages[0].extent - 30.0).abs() < 0.01, "{pages:?}");
+        assert!((pages[1].extent - 100.0).abs() < 0.01, "{pages:?}");
+        assert!(pages.iter().all(|page| page.settled), "{pages:?}");
+        assert_eq!(page_at(&pages, 130.0), 2);
+    }
+
+    #[test]
+    fn pages_divided_back_leave_no_line_alone() {
+        // Ten lines and twenty. The page before the one at the ninth line of
+        // the second paragraph would take the last line of the first alone,
+        // so it starts at the second; the one before that would leave the
+        // first line alone at the bottom of the first page.
+        let blocks = [text(10), text(20)];
+        let pages = paginate_at(&blocks, M, &no_rows, 184.0);
+        assert_eq!(tops(&pages)[..4], [0.0, 20.0, 104.0, 184.0]);
+        assert!(pages.iter().all(|page| page.settled), "{pages:?}");
+        assert_eq!((pages[2].item, pages[2].offset), (1, 0.0));
+    }
+
+    #[test]
+    fn pages_divided_back_through_rows_not_seen_are_guesses() {
+        let pages = paginate_at(&[rows(300.0)], M, &no_rows, 250.0);
+        assert_eq!(tops(&pages)[..4], [0.0, 50.0, 150.0, 250.0]);
+        assert!(!pages[1].settled && !pages[2].settled, "{pages:?}");
+    }
+
+    #[test]
+    fn pages_divided_back_through_rows_seen_start_at_rows() {
+        let breaks: Vec<f32> = (0..9_u8).map(|row| 37.0 * f32::from(row)).collect();
+        let known = seen(0.0, 300.0, &breaks);
+        let rows_of = |_: usize| Some(&known);
+        let pages = paginate_at(&[rows(300.0)], M, &rows_of, 259.0);
+        assert_eq!(tops(&pages)[..5], [0.0, 37.0, 111.0, 185.0, 259.0]);
+        assert!(pages.iter().all(|page| page.settled), "{pages:?}");
+    }
+
+    #[test]
+    fn a_page_divided_back_cuts_a_figure_taller_than_a_page() {
+        let pages = paginate_at(&[whole(300.0), text(10)], M, &no_rows, 250.0);
+        assert_eq!(tops(&pages)[..4], [0.0, 50.0, 150.0, 250.0]);
+        // Pages that meet the start shown are kept as they are.
+        let met = paginate_at(&[whole(300.0), text(10)], M, &no_rows, 300.0);
+        assert_eq!(met, paginate(&[whole(300.0), text(10)], M, &no_rows));
+    }
+
+    #[test]
+    fn a_page_divided_back_leaves_two_lines_of_a_short_block_of_rows() {
+        // The block fits a page, so a page starting in it leaves at least
+        // two lines of it on each side.
+        let known = seen(0.0, 80.0, &[0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]);
+        let rows_of = |item: usize| (item == 0).then_some(&known);
+        let pages = paginate_at(&[rows(80.0), text(20)], M, &rows_of, 140.0);
+        assert_eq!(tops(&pages)[..3], [0.0, 40.0, 140.0]);
+        let pages = paginate_at(&[rows(80.0), text(20)], M, &rows_of, 175.0);
+        assert_eq!(tops(&pages)[..2], [0.0, 80.0], "{pages:?}");
+    }
+
+    #[test]
+    fn a_page_does_not_start_in_a_block_without_height() {
+        let empty = Block {
+            height: 0.0,
+            kind: BlockKind::Rows,
+        };
+        let blocks = [text(5), empty, text(20)];
+        let pages = paginate_at(&blocks, M, &no_rows, 54.0);
+        assert_eq!(
+            (pages[1].item, pages[1].offset, pages[1].top),
+            (2, 0.0, 54.0)
+        );
+    }
+
+    #[test]
+    fn a_text_that_fits_is_one_page_wherever_the_page_shown_starts() {
+        let pages = paginate_at(&[text(5)], M, &no_rows, 30.0);
+        assert_eq!(tops(&pages), [0.0]);
+    }
+
+    #[test]
+    fn a_page_shown_starts_on_a_line_of_a_paragraph() {
+        let block = text(25);
+        assert!((start_at(block, 47.0, M, None, 0.0) - 40.0).abs() < 0.01);
+        assert!((start_at(block, 49.8, M, None, 0.0) - 50.0).abs() < 0.01);
+        assert!(start_at(block, 0.3, M, None, 0.0).abs() < 0.01);
+        assert!(start_at(block, -5.0, M, None, 0.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_page_shown_starts_at_the_top_of_a_figure_that_fits() {
+        assert!(start_at(whole(80.0), 30.0, M, None, 0.0).abs() < 0.01);
+        assert!(start_at(heading(80.0), 30.0, M, None, 0.0).abs() < 0.01);
+        // One taller than a page stays cut where it was.
+        assert!((start_at(whole(300.0), 130.0, M, None, 0.0) - 130.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_page_shown_starts_at_the_row_that_holds_its_place() {
+        let block = rows(250.0);
+        let known = seen(60.0, 160.0, &[37.0, 74.0, 111.0, 148.0]);
+        // At a row it stays; inside one, the row moves to it whole.
+        assert!((start_at(block, 74.2, M, Some(&known), -54.0) - 74.0).abs() < 0.01);
+        assert!((start_at(block, 90.0, M, Some(&known), -54.0) - 74.0).abs() < 0.01);
+        // Not when that row starts where the page before does: the page
+        // starts at the next row.
+        assert!((start_at(block, 90.0, M, Some(&known), 74.0) - 111.0).abs() < 0.01);
+        // A row taller than what is left of the block has no next row.
+        let tall = seen(0.0, 250.0, &[0.0]);
+        assert!((start_at(block, 90.0, M, Some(&tall), 0.0) - 90.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_page_shown_stays_where_it_is_until_its_rows_are_seen() {
+        let block = rows(250.0);
+        assert!((start_at(block, 90.0, M, None, 0.0) - 90.0).abs() < 0.01);
+        let elsewhere = seen(150.0, 250.0, &[160.0, 200.0]);
+        assert!((start_at(block, 90.0, M, Some(&elsewhere), 0.0) - 90.0).abs() < 0.01);
+        // A page lower than a line is cut anywhere.
+        let low = Measures { page: 5.0, ..M };
+        let known = seen(60.0, 160.0, &[74.0]);
+        assert!((start_at(block, 90.0, low, Some(&known), 0.0) - 90.0).abs() < 0.01);
+    }
+
+    /// Rows of a list: `rows` of `height` pixels with `gap` between them,
+    /// from 0 down.
+    fn list_rows(rows: usize, height: f32, gap: f32) -> impl Fn(f32, f32) -> Option<(f32, f32)> {
+        move |_, y| {
+            let pitch = height + gap;
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a test"
+            )]
+            let index = ((y / pitch).floor().max(0.0) as usize).min(rows - 1);
+            #[expect(clippy::cast_precision_loss, reason = "a test")]
+            let top = index as f32 * pitch;
+            // The nearest row, as the hit testing of the Kit answers.
+            Some((top, top + height))
+        }
     }
 
     #[test]
@@ -985,32 +1310,6 @@ mod tests {
         assert!(!rows.add(50.0, 50.0, &[50.0]));
         assert_eq!(rows, Rows::default());
         assert!(!rows.covers(0.0, 100.0));
-    }
-
-    #[test]
-    fn the_nearest_page_is_the_one_that_starts_closest() {
-        let pages = paginate(&[text(25)], M, &no_rows);
-        assert_eq!(page_nearest(&pages, 92.0), 1);
-        assert_eq!(page_nearest(&pages, 40.0), 0);
-        assert_eq!(page_nearest(&[], 40.0), 0);
-    }
-
-    /// Rows of a list: `rows` of `height` pixels with `gap` between them,
-    /// from 0 down.
-    fn list_rows(rows: usize, height: f32, gap: f32) -> impl Fn(f32, f32) -> Option<(f32, f32)> {
-        move |_, y| {
-            let pitch = height + gap;
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "a test"
-            )]
-            let index = ((y / pitch).floor().max(0.0) as usize).min(rows - 1);
-            #[expect(clippy::cast_precision_loss, reason = "a test")]
-            let top = index as f32 * pitch;
-            // The nearest row, as the hit testing of the Kit answers.
-            Some((top, top + height))
-        }
     }
 
     #[test]

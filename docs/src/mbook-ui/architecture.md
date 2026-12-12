@@ -366,27 +366,41 @@ An open book is an entity with two parts.
   and `bounds_for_source_offset` the box of the caret there, which is as
   tall as its row, or as a picture beside it. A place where a row starts and
   no row above reaches past is a place a page may end (`pages::scan`). The
-  rows seen of each block are kept until the heights of the blocks, the
-  height of a line or the paragraph gap change. A window that only grows
-  taller or shorter keeps them, since where a row of a block lies does not
-  depend on the height of the page.
+  rows seen of a block are kept until its height changes, or the lines of
+  the text do: the column, the typeface, its size, the line or the
+  paragraph gap. A window that only grows taller or shorter keeps them,
+  since where a row of a block lies does not depend on the height of the
+  page, and so do the blocks whose height stays when a picture is fitted
+  to the new height. A height that moves by less than half a pixel is the
+  same height.
 - The Kit answers only for what it painted inside the visible part of its
   view. A page that ends in a block whose rows are not known, or starts in
   one at a place that is not a row, is *unsettled*: it is drawn for a frame
   with its list and its clip as tall as the sheet, so the rows of the next
   block are painted too, under a sheet of paper that hides them. The rows
-  are read before the next frame and the pages are made again. When the
-  page shown starts where it stays, at the top of a block, between two
-  lines or at a row seen, it and the pages before it keep their places and
-  only the pages from it on are made again: rows seen on it would otherwise
-  let the page before reach into what the reader is looking at, and take
-  them back to it. When its start was a guess on the grid, the reader stays
-  on the page that now starts nearest to where it was. After four
+  are read before the next frame and the pages are made again. After four
   frames a page is shown as it is. Until its rows are known, a block that
   does not fit goes to the next page whole, and one taller than a page is
   cut on the grid of the text. On the last page the list stays as tall as
   the page, since a list taller than the text after its top fills itself
   with the page before.
+- Whenever the pages are made again while the lines of the text stay, as
+  rows are seen, the window changes its height or a picture is fitted to
+  it, they are divided around the start of the page shown
+  (`pages::paginate_at`): what is learnt moves the ends of the pages around
+  the reader and never the reader. The start keeps its place in its block,
+  or its place in proportion when the block changed its height, and is put
+  on a line of a paragraph, at the top of a figure that fits, or, once the
+  rows there are seen, at the row that holds it (`pages::start_at`): that
+  row moves to the page whole, unless it begins where the page before
+  does, and then the page starts at the next row. The pages after it
+  follow on from it. When the pages divided from the start of the text
+  meet it, those are the pages before it; otherwise, as after a change of
+  height, the pages before it are divided back from it, each starting as
+  early as it can and still fit, so that only the first page of the
+  chapter is shorter. The page turned to forward thus always starts where
+  the page left ends. Its number is its place at the height of the window,
+  and changes with that height.
 - Each chapter contributes its measured page count to the book total. Until
   a chapter has been paginated, its count is estimated from its decoded
   length and the observed density of measured, multi-page chapters. With
@@ -406,8 +420,10 @@ An open book is an entity with two parts.
   background. It searches words shown by Markdown, including headings, link
   labels, code and alternative text. It keeps the current match and its source span for navigation and highlighting. Only the chapter shown by a match is laid out.
   Changing the query or closing the bar cancels the remaining chapter reads.
-- After a change to the window or typography, the reader recalculates the
-  pages and keeps the page containing the reading anchor. A contents
+- After a change to the lines of the text (its column, typeface, size,
+  line or paragraph gap), the reader recalculates the pages and keeps the
+  page containing the reading anchor. After any other change the page
+  shown keeps its start, as above. A contents
   entry, link or saved place does the same with its destination offset.
   A destination that resolved to `Destination::ExtraAnchor` is completed
   with `read_resolve` on the background when the link is followed.

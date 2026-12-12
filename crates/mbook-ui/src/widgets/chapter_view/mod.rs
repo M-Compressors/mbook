@@ -14,10 +14,11 @@
 //!   figure or a row of a block. Where the rows of a block are is asked of
 //!   the hit testing of the Kit once the block is painted: a page that ends
 //!   in such a block waits under a sheet of paper, with the whole sheet
-//!   painted, for a frame until its rows are seen. Rows seen on the page
-//!   shown move only the pages from it on when it starts where it stays, so
-//!   the reader is never sent back to the page before. The page shows only
-//!   its own lines and leaves the rest of the sheet blank. With motion, the
+//!   painted, for a frame until its rows are seen. Whatever is learnt after,
+//!   rows seen or another height of the window, the pages are divided again
+//!   around the start of the page shown, which stays, so a turn forward
+//!   always shows what follows. The page shows only its own lines and leaves
+//!   the rest of the sheet blank. With motion, the
 //!   page that leaves is drawn by a second view of the text over or under
 //!   the page turned to, as a leaf of paper (`turn.rs`).
 //!
@@ -267,8 +268,11 @@ struct Paging {
     turns: u64,
     wheel: Wheel,
     /// The rows seen of the blocks divided between rows, by item, for the
-    /// heights and measures the pages were made from.
+    /// heights and the lines the pages were made from.
     rows: HashMap<usize, Rows>,
+    /// Whether the lines of the text changed since the pages were made: the
+    /// column, the typeface, its size, the line or the paragraph gap.
+    reflowed: bool,
     /// Frames the page that is shown has waited to be settled.
     unsettled: u32,
 }
@@ -380,6 +384,35 @@ impl Paging {
             .min(height * (1.0 - part) / 2.0)
             .max(0.0);
         pages::page_at(&self.pages, top + height * part + into)
+    }
+
+    /// Where the page that is shown starts in the column of `blocks`, the
+    /// blocks as they are now laid out, which the pages are divided around:
+    /// as far into its block as it started, or as far in proportion when the
+    /// block changed its height, and on a line or a row of it
+    /// ([`pages::start_at`]). `None` while there are no pages.
+    fn pivot(&self, blocks: &[Block], measures: Measures) -> Option<f32> {
+        let shown = self.pages.get(self.page)?;
+        let block = *blocks.get(shown.item)?;
+        let top_of =
+            |item: usize| -> f32 { blocks.iter().take(item).map(|b| b.height.max(0.0)).sum() };
+        let before = self.heights.get(shown.item).copied().unwrap_or(0.0);
+        let offset = if (before - block.height).abs() <= pages::EPSILON || before <= 0.0 {
+            shown.offset
+        } else {
+            shown.offset / before * block.height
+        };
+        let top = top_of(shown.item);
+        // Where the page before starts, from the top of this block.
+        let above = self
+            .page
+            .checked_sub(1)
+            .and_then(|page| self.pages.get(page))
+            .map_or(f32::NEG_INFINITY, |page| {
+                top_of(page.item) + page.offset - top
+            });
+        let rows = self.rows.get(&shown.item);
+        Some(top + pages::start_at(block, offset, measures, rows, above))
     }
 
     /// Remembers where the page that is shown starts.
@@ -1247,10 +1280,23 @@ impl ChapterView {
             .zip(kinds.iter())
             .map(|(&height, &kind)| Block { height, kind })
             .collect();
-        let remade = paging.measures != Some(measures) || paging.heights != heights;
-        // Where the rows of a block are does not depend on the height of the
-        // page: a window that is only taller or shorter keeps them.
-        let reflowed = paging.heights != heights
+        // A height that moved by less than a sub-pixel is the same height.
+        let moved: Vec<bool> = heights
+            .iter()
+            .enumerate()
+            .map(|(item, &height)| {
+                paging
+                    .heights
+                    .get(item)
+                    .is_none_or(|&before| (before - height).abs() > pages::EPSILON)
+            })
+            .collect();
+        let resized = paging.heights.len() != heights.len() || moved.contains(&true);
+        let remade = paging.measures != Some(measures) || resized;
+        // Where the rows of a block lie depends on its lines alone: a window
+        // that is only taller or shorter keeps them, and so do the blocks
+        // whose height stays.
+        let reflowed = paging.reflowed
             || paging.measures.is_none_or(|before| {
                 before
                     != Measures {
@@ -1258,8 +1304,12 @@ impl ChapterView {
                         ..measures
                     }
             });
-        if reflowed {
+        if reflowed || paging.heights.len() != heights.len() {
             paging.rows.clear();
+        } else {
+            paging
+                .rows
+                .retain(|item, _| !moved.get(*item).copied().unwrap_or(true));
         }
         let seen = !remade
             && self.landing.is_none()
@@ -1268,39 +1318,30 @@ impl ChapterView {
             return false;
         }
         let before = (paging.page, paging.pages.len());
-        let shown = paging.pages.get(paging.page).copied();
+        // The page shown keeps its start, unless the lines of the text
+        // changed or the text is still being put at its place.
+        let pivot = (!reflowed && self.landing.is_none())
+            .then(|| paging.pivot(&blocks, measures))
+            .flatten();
         let rows = &paging.rows;
-        // Rows seen on a page that starts where it stays move only the pages
-        // from it on: the reader is not taken back to the page before, whose
-        // end would reach into what they are reading.
-        let kept = shown.filter(|page| {
-            seen && blocks.get(page.item).is_some_and(|&block| {
-                pages::starts_settled(block, page.offset, measures, rows.get(&page.item))
-            })
-        });
-        let divided = match kept {
-            Some(page) => pages::paginate_from(
-                &paging.pages[..paging.page],
-                page.top,
-                &blocks,
-                measures,
-                &|item| rows.get(&item),
-            ),
-            None => pages::paginate(&blocks, measures, &|item| rows.get(&item)),
-        };
-        paging.pages = divided;
+        paging.pages = pages::paginate_at(
+            &blocks,
+            measures,
+            &|item| rows.get(&item),
+            pivot.unwrap_or(0.0),
+        );
         paging.heights = heights;
         paging.measures = Some(measures);
-        paging.page = match shown {
-            Some(_) if kept.is_some() => paging.page,
-            // Rows were seen on a page whose start was a guess: the ends of
-            // the pages moved by less than a row, and the reader stays on
-            // the page that starts nearest.
-            Some(page) if seen => pages::page_nearest(&paging.pages, page.top),
-            _ => paging.page_of_anchor(measures),
-        };
-        if seen {
-            paging.keep_anchor();
+        paging.reflowed = false;
+        match pivot {
+            Some(at) => {
+                paging.page = pages::page_at(&paging.pages, at);
+                // The place kept stays while it is on the page shown.
+                if paging.page_of_anchor(measures) != paging.page {
+                    paging.keep_anchor();
+                }
+            }
+            None => paging.page = paging.page_of_anchor(measures),
         }
         before != (paging.page, paging.pages.len())
     }
@@ -1569,6 +1610,11 @@ impl ChapterView {
         let line = geometry.line;
         let gap = geometry.gap;
         if self.geometry.as_ref() != Some(&geometry) {
+            if self.geometry.is_some()
+                && let Some(paging) = &mut self.paging
+            {
+                paging.reflowed = true;
+            }
             self.geometry = Some(geometry);
             self.state.read(cx).list_state().remeasure();
         }

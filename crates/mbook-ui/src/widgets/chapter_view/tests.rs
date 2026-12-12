@@ -1837,6 +1837,7 @@ fn a_table_is_turned_through_while_the_window_changes_height(cx: &mut TestAppCon
     let mut turned = 0;
     while !started.view.read_with(cx, ChapterView::at_end) {
         let before = page_number(&started, cx).0;
+        let left = shown_page(&started, cx);
         started
             .view
             .update(cx, |view, cx| view.turn_page(Direction::Forward, cx));
@@ -1846,8 +1847,15 @@ fn a_table_is_turned_through_while_the_window_changes_height(cx: &mut TestAppCon
             gpui_kit::size(gpui_kit::px(300.0), gpui_kit::px(height)),
         );
         settle(&started, cx);
+        // The page turned to starts where the one left ends, and stays
+        // there; at another height more pages may lie before it.
         let (page, count) = page_number(&started, cx);
-        assert_eq!(page, before + 1, "turned from {before} of {count}");
+        let shown = shown_page(&started, cx);
+        assert!(page > before, "turned from {before} to {page} of {count}");
+        assert!(
+            (shown.top - (left.top + left.extent)).abs() < 1.0,
+            "{left:?} then {shown:?}"
+        );
         turned += 1;
         assert!(turned < 20, "the pages never end");
     }
@@ -1870,4 +1878,221 @@ fn rows_seen_on_a_page_do_not_send_the_reader_to_the_page_before(cx: &mut TestAp
     let page = shown_page(&started, cx);
     assert_eq!((page.item, page.offset), (4, 0.0), "{page:?}");
     assert!(page.settled, "{page:?}");
+}
+
+/// A chapter like the plan of a play, as a reader on a phone met it:
+/// paragraphs, a table of acts whose right cells run over many lines, and
+/// paragraphs again, with a picture at the top when `picture`.
+fn acts_chapter(picture: bool) -> String {
+    let mut text = String::new();
+    if picture {
+        text.push_str("![A grey cat](cat.avif)\n\n");
+    }
+    for n in 1..=6 {
+        writeln!(
+            text,
+            "Абзац {n} перед таблицей рассказывает о том, что будет дальше, и \
+             занимает несколько строк колонки.\n"
+        )
+        .unwrap();
+    }
+    text.push_str("| Часть | Что происходит |\n|---|---|\n");
+    for n in 1..=14 {
+        writeln!(
+            text,
+            "| Акт {n} | Игрушки оживают, мышиное войско, туфля в корону, условие \
+             проклятия, дорога через ёлку, лес или река {n} |"
+        )
+        .unwrap();
+    }
+    text.push_str("\nПосле таблицы идёт обычный текст главы.\n\n");
+    for n in 1..=6 {
+        writeln!(
+            text,
+            "Абзац {n} после таблицы, тоже на несколько строк колонки.\n"
+        )
+        .unwrap();
+    }
+    text
+}
+
+/// A paged view of [`acts_chapter`] in a window of `width` by `height`.
+fn acts(cx: &mut TestAppContext, (width, height): (f32, f32), picture: bool) -> Started {
+    let text = acts_chapter(picture);
+    let started = start_paged(cx, width, height);
+    with_page_motion(cx);
+    started.view.update(cx, |view, cx| {
+        view.set_pictures(
+            picture_resolver(|| Some(PictureState::Pending((1600, 1200)))),
+            cx,
+        );
+        view.set_chapter(&text, blocks::block_offsets(&text), cx);
+    });
+    settle(&started, cx);
+    started
+}
+
+/// Turns the pages of `started` towards `direction` until there are none,
+/// with the window `heights[0]` and `heights[1]` high in turn, as the bars
+/// of a phone change it. Each turn is checked by `joined(left, shown)`; the
+/// pages that were shown, or what went wrong.
+fn turn_through(
+    started: &Started,
+    direction: Direction,
+    (width, heights): (f32, [f32; 2]),
+    joined: impl Fn(Page, Page) -> bool,
+    cx: &mut TestAppContext,
+) -> Result<usize, String> {
+    let mut trace = Vec::new();
+    for turn in 0..60 {
+        let done = match direction {
+            Direction::Forward => started.view.read_with(cx, ChapterView::at_end),
+            Direction::Back => started.view.read_with(cx, ChapterView::at_start),
+        };
+        if done {
+            return Ok(turn);
+        }
+        let left = shown_page(started, cx);
+        started
+            .view
+            .update(cx, |view, cx| view.turn_page(direction, cx));
+        let height = heights[turn % 2];
+        cx.simulate_window_resize(
+            started.window,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
+        );
+        for _ in 0..12 {
+            cx.run_until_parked();
+            testing::frame(cx, started.window, |_, _| ());
+        }
+        let shown = shown_page(started, cx);
+        trace.push(format!("{height}: {left:?} then {shown:?}"));
+        if !shown.settled || !joined(left, shown) {
+            return Err(trace.join("\n"));
+        }
+    }
+    Err(format!("the pages never end:\n{}", trace.join("\n")))
+}
+
+/// Whether the page after `before` is `after`: it starts where `before`
+/// ends, or a little after, when the gap under the last paragraph of
+/// `before` hangs over the window.
+fn follows(before: Page, after: Page) -> bool {
+    let end = before.top + before.extent;
+    after.top >= end - 1.0 && after.top <= end + 16.0
+}
+
+#[gpui_kit::test]
+fn a_turn_forward_while_the_window_changes_height_shows_what_follows(cx: &mut TestAppContext) {
+    // A phone whose bars change the height of the window as a page is
+    // turned: each page starts where the one left ends, through a table
+    // and past a picture sized by the height of the window.
+    for (size, picture) in [((300.0, 560.0), false), ((360.0, 700.0), true)] {
+        let started = acts(cx, size, picture);
+        let heights = [size.1 - 48.0, size.1];
+        let turned = turn_through(&started, Direction::Forward, (size.0, heights), follows, cx);
+        assert!(turned.as_ref().is_ok_and(|&turns| turns > 3), "{turned:?}");
+        let back = turn_through(
+            &started,
+            Direction::Back,
+            (size.0, heights),
+            |left, shown| shown.top < left.top,
+            cx,
+        );
+        assert!(back.is_ok(), "{back:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_turn_back_shows_the_page_that_ends_where_the_page_shown_starts(cx: &mut TestAppContext) {
+    let started = acts(cx, (390.0, 760.0), true);
+    let still = (390.0, [760.0, 760.0]);
+    let forward = turn_through(&started, Direction::Forward, still, follows, cx);
+    let back = turn_through(
+        &started,
+        Direction::Back,
+        still,
+        |left, shown| follows(shown, left),
+        cx,
+    );
+    assert_eq!(back, forward);
+}
+
+/// The pages of a text of two blocks, `before` and `block` high, with the
+/// second page starting `offset` into the second block.
+fn paging_of(before: f32, block: f32, offset: f32) -> Paging {
+    let page = |item, offset: f32, top| Page {
+        item,
+        offset,
+        top,
+        extent: 100.0,
+        settled: true,
+    };
+    Paging {
+        heights: vec![before, block],
+        pages: vec![page(0, 0.0, 0.0), page(1, offset, before + offset)],
+        page: 1,
+        ..Paging::default()
+    }
+}
+
+const PIVOT: Measures = Measures {
+    page: 100.0,
+    line: 10.0,
+    gap: 4.0,
+};
+
+fn rows_block(height: f32) -> Block {
+    Block {
+        height,
+        kind: BlockKind::Rows,
+    }
+}
+
+#[test]
+fn the_page_shown_keeps_its_place_in_its_block() {
+    let paging = paging_of(80.0, 400.0, 100.0);
+    // A block above grew: the page keeps its place in its own block.
+    let blocks = [rows_block(120.0), rows_block(400.0)];
+    assert_eq!(paging.pivot(&blocks, PIVOT), Some(220.0));
+}
+
+#[test]
+fn the_page_shown_keeps_its_place_in_proportion_when_its_block_changes() {
+    let paging = paging_of(80.0, 400.0, 100.0);
+    let blocks = [rows_block(80.0), rows_block(800.0)];
+    assert_eq!(paging.pivot(&blocks, PIVOT), Some(80.0 + 200.0));
+}
+
+#[test]
+fn there_is_no_page_shown_to_keep_without_pages() {
+    let blocks = [rows_block(80.0), rows_block(400.0)];
+    assert_eq!(Paging::default().pivot(&blocks, PIVOT), None);
+    // Nor when its block is gone.
+    assert_eq!(
+        paging_of(80.0, 400.0, 100.0).pivot(&blocks[..1], PIVOT),
+        None
+    );
+}
+
+#[gpui_kit::test]
+fn a_place_left_off_the_page_shown_by_a_shorter_window_moves_to_its_start(cx: &mut TestAppContext) {
+    let text = long_chapter(40);
+    let started = paged_with(cx, &text);
+    // A place low on its page.
+    let target = offset_of(&text, "Paragraph 7 begins");
+    started.view.update(cx, |view, cx| view.reveal(target, cx));
+    settle(&started, cx);
+    let shown = shown_page(&started, cx);
+    assert_eq!(top(&started, cx), target);
+    cx.simulate_window_resize(
+        started.window,
+        gpui_kit::size(gpui_kit::px(800.0), gpui_kit::px(120.0)),
+    );
+    settle(&started, cx);
+    // The page keeps its start, and the place kept is now that start.
+    assert_eq!(shown_page(&started, cx).top, shown.top);
+    let place = top(&started, cx);
+    assert!(place < target, "{place} {target}");
+    assert!(place >= offset_of(&text, "Paragraph 6 begins"), "{place}");
 }

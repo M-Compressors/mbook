@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.4.3](https://github.com/M-Compressors/mbook/releases/tag/v0.4.3) - 2026-12-12
+
+### Fixed
+
+- `mbook-ui`: a page turned forward on a phone shows what follows the page
+  left, and the next page can be reached. The fix of 0.4.2 covered rows
+  seen of a table, but the height of the window still changed as a page was
+  turned, and pictures are fitted to that height: the chapter was then
+  divided again at the new height, and the reader put on the page that held
+  their place, which started up to a page earlier, so a turn moved the text
+  by a few lines. The pages are now divided around the start of the page
+  shown, which stays whatever is learnt after: rows seen, another height of
+  the window, a picture fitted to it. The pages after it follow on from it,
+  and those before it are divided back from it, so that only the first
+  page of a chapter is shorter. A start that fell inside a row of a table
+  moves to the top of that row once it is seen. The rows seen of a block
+  are kept while its own height stays.
+
 ## [v0.4.2](https://github.com/M-Compressors/mbook/releases/tag/v0.4.2) - 2026-12-11
 
 ### Documentation
